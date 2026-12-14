@@ -1,166 +1,278 @@
-from flask import Flask, request, jsonify, send_from_directory
 import os
 import time
+import logging
+import hashlib
+import secrets
+from pathlib import Path
+from functools import lru_cache
+from concurrent.futures import ThreadPoolExecutor
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from storage import R2Store, valid_id, safe_name, part_size, expected_parts, validate_parts, new_id, DEFAULT_LIMIT
+from security import verify_password, make_token, read_token
 
-app = Flask(__name__)
+ROOT=Path(__file__).resolve().parent
+app=FastAPI(title="Chati Chap Chap",docs_url=None,redoc_url=None,openapi_url=None)
+app.mount("/assets",StaticFiles(directory=ROOT/"web"),name="assets")
+log=logging.getLogger("chati")
+COOKIE="ccc_session"
+DAY=86400
 
-# Hili ndio badiliko kubwa: Vercel inaruhusu kuandika kwenye /tmp/uploads pekee
-UPLOAD_FOLDER = '/tmp/uploads'
-os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+@lru_cache(maxsize=1)
+def store():
+    return R2Store()
 
-messages = []
+def config():
+    secret=os.getenv("APP_SECRET","")
+    password=os.getenv("SPACE_PASSWORD_HASH","")
+    if len(secret)<32 or not password.startswith("scrypt:"):
+        raise HTTPException(503,"Complete the private space setup. See README.")
+    return secret,password
 
-HTML = """
-<!DOCTYPE html>
-<html lang="sw">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Chati Chap Chap Pro</title>
-    <style>
-        body { font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 15px; background-color: #ece5dd; }
-        .msg { background: #ffffff; padding: 15px; border-radius: 8px; margin-bottom: 15px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); position: relative; }
-        .msg-text { font-size: 16px; margin-top: 15px; user-select: text; -webkit-user-select: text; white-space: pre-wrap; word-wrap: break-word; color: #333; }
-        .msg img { max-width: 100%; border-radius: 5px; margin-top: 10px; cursor: pointer; }
-        .copy-btn { font-size: 12px; cursor: pointer; color: white; background: #075E54; border: none; padding: 5px 10px; border-radius: 4px; position: absolute; top: 10px; right: 10px; transition: 0.3s; }
-        #chat-box { height: 65vh; overflow-y: auto; margin-bottom: 15px; }
-        form { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 -2px 10px rgba(0,0,0,0.1); }
-        input[type="text"], input[type="file"] { width: 100%; padding: 12px; margin-bottom: 15px; border: 1px solid #ccc; border-radius: 5px; box-sizing: border-box; }
-        button[type="submit"] { width: 100%; padding: 15px; background: #128C7E; color: white; border: none; border-radius: 5px; font-weight: bold; cursor: pointer; }
-        .modal { display: none; position: fixed; z-index: 1000; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); justify-content: center; align-items: center; }
-        .modal img { max-width: 90%; max-height: 90%; border-radius: 5px; }
-    </style>
-</head>
-<body>
-    <h2 style="text-align: center; color: #075E54;">Chati Chap Chap 🚀</h2>
-    <div id="chat-box"></div>
-    
-    <form id="uploadForm" onsubmit="tumaUjumbe(event)">
-        <input type="file" id="file" name="file">
-        <input type="text" id="text" name="text" placeholder="Andika ujumbe (au tuma picha tu)...">
-        <button type="submit" id="btnTuma">TUMA</button>
-    </form>
+def origin(request):
+    return os.getenv("APP_ORIGIN",str(request.base_url).rstrip("/")).rstrip("/")
 
-    <div id="imageModal" class="modal" onclick="this.style.display='none'">
-        <img id="modalImg" src="">
-    </div>
+def session(request, required=True):
+    secret,_=config()
+    data=read_token(secret,request.cookies.get(COOKIE),"session")
+    if not data and required: raise HTTPException(401,"Sign in to your space.")
+    return data
 
-    <script>
-        function kopiMaandishi(btn) {
-            let textDiv = btn.parentElement.querySelector('.msg-text');
-            let text = textDiv.innerText;
-            
-            let textArea = document.createElement("textarea");
-            textArea.value = text;
-            textArea.style.position = "fixed"; 
-            textArea.style.top = "0"; 
-            textArea.style.left = "0"; 
-            textArea.style.opacity = "0";
-            
-            document.body.appendChild(textArea);
-            textArea.focus(); 
-            textArea.select();
-            
-            try {
-                document.execCommand('copy');
-                let oldText = btn.innerText;
-                btn.innerText = "Imekopiwa! ✔"; 
-                btn.style.background = "#25D366";
-                setTimeout(() => { 
-                    btn.innerText = oldText; 
-                    btn.style.background = "#075E54"; 
-                }, 2000);
-            } catch (err) { 
-                alert("Kukopi kumegoma, jaribu kuselect mwenyewe."); 
-            }
-            document.body.removeChild(textArea);
-        }
+def auth(request):
+    data=session(request)
+    if request.method not in ("GET","HEAD") and (request.headers.get("origin")!=origin(request) or request.headers.get("x-csrf")!=data["csrf"]):
+        raise HTTPException(403,"Invalid request.")
+    return data
 
-        function zoomImage(src) {
-            document.getElementById('modalImg').src = src;
-            document.getElementById('imageModal').style.display = 'flex';
-        }
+def ensure_origin(request):
+    if request.headers.get("origin")!=origin(request) or request.headers.get("x-chati")!="1":
+        raise HTTPException(403,"Invalid request.")
 
-        function vutaMessages() {
-            fetch('/messages').then(res => res.json()).then(data => {
-                let box = document.getElementById('chat-box');
-                box.innerHTML = '';
-                data.forEach(msg => {
-                    let div = document.createElement('div');
-                    div.className = 'msg';
-                    let content = '';
-                    
-                    if(msg.text) {
-                        content += `<button class="copy-btn" onclick="kopiMaandishi(this)">Copy</button>`;
-                        content += `<div class="msg-text">${msg.text}</div>`;
-                    }
-                    
-                    if(msg.file) {
-                        if(msg.file.match(/\\.(jpeg|jpg|gif|png|webp)$/i)) {
-                            content += `<img src="/uploads/${msg.file}" onclick="zoomImage('/uploads/${msg.file}')">`;
-                        } else {
-                            content += `<br><a href="/uploads/${msg.file}" target="_blank">📄 Fungua Faili: ${msg.file}</a>`;
-                        }
-                    }
-                    
-                    div.innerHTML = content;
-                    box.appendChild(div);
-                });
-            });
-        }
-        
-        setInterval(vutaMessages, 2000);
-        vutaMessages();
+def error(msg,code=400):
+    raise HTTPException(code,msg)
 
-        function tumaUjumbe(e) {
-            e.preventDefault();
-            let text = document.getElementById('text').value;
-            let file = document.getElementById('file').files[0];
-            
-            if (!text && !file) return alert("Tafadhali weka maandishi au chagua faili kwanza!");
-            
-            let btn = document.getElementById('btnTuma');
-            btn.innerText = "Inatuma...";
-            
-            let fd = new FormData(document.getElementById('uploadForm'));
-            fetch('/upload', { method: 'POST', body: fd }).then(() => {
-                document.getElementById('uploadForm').reset();
-                btn.innerText = "TUMA";
-                vutaMessages();
-            }).catch(err => {
-                btn.innerText = "TUMA";
-                alert("Kuna shida mtandaoni!");
-            });
-        }
-    </script>
-</body>
-</html>
-"""
+def ident(value):
+    if not valid_id(value):error("Invalid identifier.")
+    return value
 
-@app.route('/')
-def home(): 
-    return HTML
+def note(value):
+    if not isinstance(value,str) or len(value)>12000:error("Text must contain at most 12,000 characters.")
+    return value.strip()
 
-@app.route('/upload', methods=['POST'])
-def upload():
-    text = request.form.get('text', '')
-    file = request.files.get('file')
-    filename = None
-    
-    if file and file.filename:
-        filename = str(int(time.time())) + "_" + file.filename.replace(" ", "_")
-        file.save(os.path.join(UPLOAD_FOLDER, filename))
-        
-    messages.insert(0, {'text': text, 'file': filename})
-    return jsonify({"status": "success"})
+def size_limit():
+    try:return max(1,min(int(os.getenv("MAX_FILE_BYTES",str(DEFAULT_LIMIT))),100*1024**3))
+    except ValueError:return DEFAULT_LIMIT
 
-@app.route('/messages')
-def get_messages(): 
-    return jsonify(messages)
+def key_for(item_id,keep):
+    return f"inbox/{'keep' if keep else 'temp'}/{item_id}.json"
 
-@app.route('/uploads/<filename>')
-def get_file(filename): 
-    return send_from_directory(UPLOAD_FOLDER, filename)
+def file_key(item_id,keep):
+    return f"files/{'keep' if keep else 'temp'}/{item_id}"
 
-if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5000)
+def get_item(item_id):
+    ident(item_id)
+    for keep in (True,False):
+        item=store().get_json(key_for(item_id,keep))
+        if item:
+            if item.get("expires") and item["expires"]<=time.time():error("File or message expired.",404)
+            return item
+    error("File or message not found.",404)
+
+def pending(item_id):
+    ident(item_id)
+    data=store().get_json(f"pending/{item_id}.json")
+    if not data:error("Upload session not found. Start again.",404)
+    if data["created"]<=time.time()-7*DAY:error("Upload session expired. Start again.",410)
+    return data
+
+def public_item(item):
+    return {k:v for k,v in item.items() if k not in ("key","upload_id","chunk","fingerprint")}
+
+@app.middleware("http")
+async def guard(request, call_next):
+    if request.url.path.startswith("/api/"):
+        try:
+            if int(request.headers.get("content-length","0"))>128*1024:
+                return JSONResponse({"detail":"Only metadata may pass through the server."},status_code=413)
+        except ValueError:return JSONResponse({"detail":"Invalid request."},status_code=400)
+    try:
+        response=await call_next(request)
+    except Exception as e:
+        log.error("Request failed: %s",type(e).__name__)
+        response=JSONResponse({"detail":"Service unavailable. Check storage configuration and retry."},status_code=503)
+    response.headers["X-Content-Type-Options"]="nosniff"
+    response.headers["Referrer-Policy"]="no-referrer"
+    response.headers["X-Frame-Options"]="DENY"
+    response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https://*.r2.cloudflarestorage.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    if not request.url.path.startswith("/assets/"):response.headers["Cache-Control"]="no-store"
+    return response
+
+@app.get("/")
+def home():
+    return FileResponse(ROOT/"web"/"index.html")
+
+@app.get("/manifest.webmanifest")
+def manifest():
+    return FileResponse(ROOT/"web"/"manifest.webmanifest",media_type="application/manifest+json")
+
+@app.get("/sw.js")
+def service_worker():
+    return FileResponse(ROOT/"web"/"sw.js",media_type="application/javascript")
+
+@app.get("/api/session")
+def get_session(request:Request):
+    data=session(request,False)
+    result={"signedIn":bool(data),"maxBytes":size_limit()}
+    if data:
+        result["csrf"]=data["csrf"]
+    return result
+
+@app.post("/api/login")
+def login(body:dict,request:Request):
+    ensure_origin(request)
+    secret,encoded=config()
+    if not verify_password(body.get("password"),encoded):error("Incorrect space password.",401)
+    csrf=secrets.token_urlsafe(24)
+    token=make_token(secret,"session",{"csrf":csrf},time.time()+30*DAY)
+    res=JSONResponse({"signedIn":True,"csrf":csrf})
+    res.set_cookie(COOKIE,token,max_age=30*DAY,httponly=True,secure=origin(request).startswith("https://"),samesite="strict",path="/")
+    return res
+
+@app.post("/api/logout")
+def logout(request:Request):
+    auth(request)
+    res=JSONResponse({"ok":True});res.delete_cookie(COOKIE,path="/")
+    return res
+
+@app.get("/api/inbox")
+def inbox(request:Request,version:str=""):
+    auth(request)
+    backend=store()
+    keys=sorted(backend.keys("inbox/",None),key=lambda x:x[1],reverse=True)
+    stamp=hashlib.sha256(repr((keys,int(time.time()//300) if any("/temp/" in k for k,_ in keys) else 0)).encode()).hexdigest()
+    if version==stamp:return {"unchanged":True,"version":stamp}
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        found=list(pool.map(backend.get_json,[k for k,_ in keys]))
+    items=[public_item(item) for item in found if item and (not item.get("expires") or item["expires"]>time.time())]
+    stored=sum(i.get("size",0)+len(i.get("text","").encode("utf-8")) for i in items)
+    return {"items":sorted(items,key=lambda i:i["created"],reverse=True),"version":stamp,"storedBytes":stored}
+
+@app.post("/api/note")
+def new_note(body:dict,request:Request):
+    auth(request)
+    text=note(body.get("text",""))
+    if not text:error("Write a message first.")
+    keep=True
+    item_id=body.get("id") or new_id()
+    ident(item_id)
+    existing=store().get_json(key_for(item_id,True))
+    if existing:
+        if existing.get("name") or existing.get("text")!=text:error("Message ID is already in use.",409)
+        return public_item(existing)
+    item={"id":item_id,"text":text,"name":"","size":0,"created":time.time(),"expires":None,"keep":True}
+    store().put_json(key_for(item["id"],keep),item)
+    return public_item(item)
+
+@app.post("/api/uploads")
+def start_upload(body:dict,request:Request):
+    auth(request)
+    try:name=safe_name(body.get("name"))
+    except ValueError as e:error(str(e))
+    size=body.get("size")
+    if type(size) is not int or not 1<=size<=size_limit():error("File size outside the configured limit.")
+    keep=True
+    text=note(body.get("text",""))
+    item_id=new_id();key=file_key(item_id,keep);chunk=part_size(size)
+    upload_id=store().start(key,name)
+    rec={"id":item_id,"name":name,"size":size,"text":text,"keep":keep,"created":time.time(),
+         "key":key,"chunk":chunk,"upload_id":upload_id}
+    try:store().put_json(f"pending/{item_id}.json",rec)
+    except Exception:
+        store().abort(key,upload_id);raise
+    return {"id":item_id,"chunk":chunk,"size":size,"name":name,"parts":[]}
+
+@app.get("/api/uploads/{item_id}")
+def status(item_id:str,request:Request):
+    auth(request)
+    p=pending(item_id)
+    if store().head(p["key"])==p["size"]:
+        return {"id":item_id,"chunk":p["chunk"],"size":p["size"],"name":p["name"],"completed":True,"parts":[]}
+    actual=store().parts(p["key"],p["upload_id"])
+    if actual is None:error("Upload session expired. Start again.",410)
+    matched=[]
+    for part in actual:
+        n=part["PartNumber"]
+        if 1<=n<=expected_parts(p["size"],p["chunk"]) and part["Size"]==min(p["chunk"],p["size"]-(n-1)*p["chunk"]):
+            matched.append(n)
+    return {"id":item_id,"chunk":p["chunk"],"size":p["size"],"name":p["name"],"parts":matched}
+
+@app.post("/api/uploads/{item_id}/sign")
+def sign_parts(item_id:str,body:dict,request:Request):
+    auth(request);p=pending(item_id)
+    nums=body.get("parts")
+    if not isinstance(nums,list) or not 1<=len(nums)<=12 or any(type(n) is not int or not 1<=n<=expected_parts(p["size"],p["chunk"]) for n in nums):
+        error("Invalid part numbers.")
+    return {"urls":{str(n):store().sign_part(p["key"],p["upload_id"],n) for n in set(nums)}}
+
+@app.post("/api/uploads/{item_id}/complete")
+def complete(item_id:str,request:Request):
+    auth(request);p=pending(item_id)
+    actual=store().head(p["key"])
+    if actual is None:
+        raw_parts=store().parts(p["key"],p["upload_id"])
+        if raw_parts is None:error("Upload session expired. Start again.",410)
+        try:parts=validate_parts(raw_parts,p["size"],p["chunk"])
+        except ValueError as e:error(str(e),409)
+        store().complete(p["key"],p["upload_id"],parts)
+        actual=store().head(p["key"])
+    if actual!=p["size"]:error("Uploaded file size could not be verified.",409)
+    item={k:p[k] for k in ("id","name","size","text","key","keep")}
+    item["created"]=p["created"]
+    item["expires"]=None if p["keep"] else p["created"]+7*DAY
+    store().put_json(key_for(item_id,p["keep"]),item)
+    # Keep the upload record briefly for idempotent completion if the response is interrupted.
+    return public_item(item)
+
+@app.delete("/api/uploads/{item_id}")
+def cancel(item_id:str,request:Request):
+    auth(request);p=pending(item_id)
+    if store().head(p["key"]) is not None:error("Upload is already complete. Finish or delete it from inbox.",409)
+    store().abort(p["key"],p["upload_id"]);store().delete(f"pending/{item_id}.json")
+    return {"ok":True}
+
+@app.get("/api/download/{item_id}")
+def download(item_id:str,request:Request):
+    auth(request);item=get_item(item_id)
+    if not item.get("key"):error("This is a text message.",404)
+    return RedirectResponse(store().sign_get(item["key"],900),status_code=303)
+
+@app.post("/api/share/{item_id}")
+def share(item_id:str,request:Request):
+    auth(request);item=get_item(item_id)
+    if not item.get("key"):error("This is a text message.",400)
+    secret,_=config()
+    expiration=min(time.time()+DAY,item.get("expires") or time.time()+DAY)
+    token=make_token(secret,"share",{"id":item_id},expiration)
+    return {"url":origin(request)+"/share/"+token,"expires":expiration}
+
+@app.get("/share/{token}")
+def shared_file(token:str):
+    secret,_=config()
+    grant=read_token(secret,token,"share")
+    if not grant:error("Share link expired or invalid.",404)
+    item=get_item(grant["id"])
+    if not item.get("key"):error("File unavailable.",404)
+    return RedirectResponse(store().sign_get(item["key"],min(120,max(1,int(grant["exp"]-time.time())))),status_code=303)
+
+@app.delete("/api/inbox/{item_id}")
+def delete(item_id:str,request:Request):
+    auth(request);item=get_item(item_id)
+    if item.get("key"):store().delete(item["key"])
+    store().delete(key_for(item_id,item["keep"]))
+    store().delete(f"pending/{item_id}.json")
+    return {"ok":True}
+
+if __name__=="__main__":
+    import uvicorn
+    uvicorn.run(app,host="127.0.0.1",port=5000)

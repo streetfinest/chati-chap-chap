@@ -1,0 +1,9 @@
+[
+  {
+    "AllowedOrigins": ["https://chati-chap-chap.vercel.app", "http://127.0.0.1:5000"],
+    "AllowedMethods": ["GET", "HEAD", "PUT"],
+    "AllowedHeaders": ["Content-Type", "Range"],
+    "ExposeHeaders": ["ETag", "Content-Length", "Content-Range"],
+    "MaxAgeSeconds": 3600
+  }
+]
