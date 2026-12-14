@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f5f3f7">
+<title>Chati Chap Chap</title>
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/assets/style.css">
+<script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+<main class="shell">
+<header class="brand">
+  <svg class="brand-mark" viewBox="0 0 60 48" aria-hidden="true"><path d="M10 12h39m-10-9 10 9-10 9" stroke="#7699fa"/><path d="M50 36H11m10-9-10 9 10 9" stroke="#aa94f6"/></svg>
+  <h1>Chati Chap Chap</h1>
+  <p id="storage" class="storage">Your private space</p>
+</header>
+<section id="login" class="panel auth" hidden>
+  <form id="login-form">
+    <label for="password">Space password</label>
+    <input id="password" type="password" autocomplete="current-password" placeholder="Enter your password" required>
+    <button class="primary" id="login-button">Open space</button>
+  </form>
+  <p class="status" id="login-status" role="status"></p>
+</section>
+<div id="loading" class="loading" role="status">Opening your space…</div>
+<div id="workspace" hidden>
+  <form id="compose" class="panel">
+    <label id="drop" class="drop" tabindex="0" role="button" for="files" aria-label="Choose files">
+      <svg class="upload-icon" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M14 33H12a9 9 0 0 1-1-18 13 13 0 0 1 25-1 10 10 0 0 1 0 20h-3M24 41V23m-7 7 7-7 7 7"/></svg>
+      <strong>Choose files</strong>
+      <span>Any file format · videos, ZIPs, documents</span>
+    </label>
+    <input id="files" type="file" multiple class="visually-hidden" tabindex="-1">
+    <div id="selection" class="selection" hidden></div>
+    <textarea id="message" rows="2" maxlength="12000" placeholder="Paste or write text..." aria-label="Text to send"></textarea>
+    <button id="send" class="primary" type="submit" disabled>Send</button>
+    <div id="progress-panel" class="progress-panel" hidden>
+      <div class="progress-line"><span id="progress-label">Uploading…</span><b id="progress-percent">0%</b></div>
+      <progress id="progress" value="0" max="100"></progress>
+      <div class="progress-line progress-bottom"><span id="progress-info"></span><button type="button" id="pause" class="small-button">Pause</button><button type="button" id="cancel" class="small-button">Cancel</button></div>
+    </div>
+    <p id="status" class="status" aria-live="polite" hidden></p>
+  </form>
+  <section class="saved" aria-labelledby="saved-title">
+    <div class="section-title"><h2 id="saved-title">Saved items</h2><button type="button" class="icon-button refresh" id="refresh" title="Refresh saved items" aria-label="Refresh saved items"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg></button></div>
+    <div id="inbox" class="items panel" aria-live="polite"></div>
+    <div id="empty" class="panel empty">No saved items yet.</div>
+    <p id="sync-error" role="status" class="sync-error" hidden></p>
+  </section>
+  <button id="logout" class="logout" type="button">Sign out</button>
+</div>
+</main>
+<dialog id="delete-dialog">
+  <form method="dialog" class="delete-form">
+    <h2>Delete item?</h2>
+    <p id="delete-name"></p>
+    <div class="dialog-actions"><button value="cancel" class="secondary">Cancel</button><button value="delete" class="danger">Delete</button></div>
+  </form>
+</dialog>
+</body>
+</html>

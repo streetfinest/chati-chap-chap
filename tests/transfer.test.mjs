@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {formatBytes,estimate,partBounds,fingerprint,MIB} from '../web/transfer.js';
+let n=0;
+const check=(fn)=>{fn();n++};
+check(()=>assert.equal(formatBytes(100*MIB),'100.0 MB'));
+check(()=>assert.equal(estimate(50,100,5).eta,5));
+check(()=>assert.deepEqual(partBounds(13,8*MIB,100*MIB),[96*MIB,100*MIB]));
+check(()=>assert.throws(()=>partBounds(14,8*MIB,100*MIB)));
+const original=new File(['abc '.repeat(10000)],'example.txt',{lastModified:1234});
+check(()=>assert.equal(formatBytes(0),'0 B'));
+check(()=>assert.equal(original.size,40000));
+const a=await fingerprint(original,true,true),b=await fingerprint(original,true,true),c=await fingerprint(original,false,true);
+check(()=>assert.equal(a,b));check(()=>assert.notEqual(a,c));
+console.log(n+' transfer helper checks passed');
