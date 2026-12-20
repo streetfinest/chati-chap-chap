@@ -42,7 +42,7 @@ class TransferE2E(unittest.TestCase):
             pc,phone=TestClient(module.app),TestClient(module.app)
             def sign(client):
                 headers={"Origin":"http://testserver","X-Chati":"1"}
-                result=client.post("/api/login",headers=headers,json={"password":PASSWORD})
+                result=client.get("/api/session")
                 self.assertEqual(result.status_code,200)
                 headers["X-CSRF"]=result.json()["csrf"]
                 return headers

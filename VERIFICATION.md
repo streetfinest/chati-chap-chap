@@ -1,20 +1,15 @@
 # Verification
 
-## Passed
+The public edition preserves all existing R2 prefixes and object metadata. Its tests use an isolated mock storage backend; no live production files or environment variables were modified.
 
-- 11 Python automated tests using an in-memory R2-compatible test double.
-- API permissions, password verification, session cookies, origin and CSRF checks.
-- Permanent text persistence and idempotent retry; retrieval in independently signed-in client.
-- Simulated 100 MiB multipart upload, missing-part rejection, resume, download authorization, repeat completion and deletion.
-- Simulated 350 MiB video metadata, verified total storage accounting and deletion.
-- End-to-end transfer of 17,826,048 real bytes in three chunks through a local object-store test double, independently signed-in receiver download and SHA-256 equality, deletion visible from both client sessions.
-- 8 JavaScript transfer utility checks and JavaScript syntax checks.
-- HTML/CSS responsive layout based on approved mockup, using the single-page upload/text/saved-items arrangement.
+- Public anonymous session creation without user credentials or access keys.
+- Legacy access settings ignored.
+- Existing file and text metadata remains unchanged and existing files remain downloadable.
+- Independent browsers access the same saved items.
+- CSRF validation, multipart upload, byte integrity, cancellation and deletion.
+- All six UI screen bindings and existing animation code retained.
+- JavaScript transfer, model and upload orchestration checks.
 
-## Not yet verified
+The production website and physical-device/browser performance remain to be validated after deployment. The environment does not contain a working Chromium executable.
 
-- Live R2 bucket and existing Vercel deployment: credentials and repository access were not available.
-- Full browser UI automation: the installed Chromium launcher could not locate its browser executable. UI therefore still requires a visual/interaction check in a real browser.
-- Network throughput and behavior on physical Samsung S22 hardware were not measured.
-
-Before production use, deploy with a configured private bucket and test a small file, a long text, a 100+ MB video or APK, interrupted upload/resume, another-device download, and delete. Confirm the R2 dashboard storage and CORS policy.
+Results: 14 Python API tests, 36 JavaScript checks and syntax checks passed. Existing-record preservation was explicitly tested with the old permanent object keys and JSON metadata.

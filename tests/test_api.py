@@ -39,7 +39,7 @@ class ApiTests(unittest.TestCase):
         self.h={"Origin":"http://testserver","X-Chati":"1"}
     def tearDown(self):self.mock.stop();self.env.stop()
     def login(self):
-        r=self.c.post("/api/login",json={"password":PASSWORD},headers=self.h);self.assertEqual(r.status_code,200)
+        r=self.c.get("/api/session");self.assertEqual(r.status_code,200)
         self.h["X-CSRF"]=r.json()["csrf"];return r
     def start(self,size=100*MIB,keep=True):
         return self.c.post("/api/uploads",json={"name":"ZURI.apk","size":size,"keep":keep,"text":"Hello"},headers=self.h).json()
@@ -50,12 +50,13 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.c.get("/").status_code,200)
         self.assertEqual(self.c.get("/assets/app.js").status_code,200)
         self.assertEqual(self.c.get("/api/inbox").status_code,401)
-        self.assertEqual(self.c.post("/api/login",json={"password":PASSWORD}).status_code,403)
-        self.assertEqual(self.c.post("/api/login",json={"password":"wrong"},headers=self.h).status_code,401)
-        self.login();self.assertEqual(self.c.get("/api/session").json()["signedIn"],True)
+        self.assertEqual(self.c.post("/api/login",json={"password":PASSWORD}).status_code,404)
+        session=self.login();self.assertEqual(session.json()["accessMode"],"public")
+        self.assertEqual(self.c.get("/api/session").json()["signedIn"],True)
         self.assertEqual(self.c.post("/api/note",json={"text":"hi"}).status_code,403)
-        self.assertEqual(self.c.post("/api/logout",headers=self.h).status_code,200)
+        self.c.cookies.clear()
         self.assertEqual(self.c.get("/api/inbox").status_code,401)
+        self.login();self.assertEqual(self.c.get("/api/inbox").status_code,200)
     def test_notes_persist_and_escape(self):
         self.login();text="<img src=x onerror=alert(1)>"
         item=self.c.post("/api/note",json={"text":text,"keep":True},headers=self.h).json()
@@ -102,7 +103,7 @@ class ApiTests(unittest.TestCase):
         self.assertIsNone(first["expires"])
         self.assertEqual(self.c.post("/api/note",json=data,headers=self.h).json(),first)
         second=TestClient(module.app)
-        self.assertEqual(second.post("/api/login",json={"password":PASSWORD},headers={"Origin":"http://testserver","X-Chati":"1"}).status_code,200)
+        self.assertEqual(second.get("/api/session").status_code,200)
         rows=second.get("/api/inbox").json()
         self.assertEqual(rows["items"],[first])
         self.assertEqual(rows["storedBytes"],len(data["text"].encode("utf-8")))

@@ -10,7 +10,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from storage import R2Store, valid_id, safe_name, part_size, expected_parts, validate_parts, new_id, DEFAULT_LIMIT
-from security import verify_password, make_token, read_token
+from security import make_token, read_token
 
 ROOT=Path(__file__).resolve().parent
 app=FastAPI(title="Chati Chap Chap",docs_url=None,redoc_url=None,openapi_url=None)
@@ -25,18 +25,25 @@ def store():
 
 def config():
     secret=os.getenv("APP_SECRET","")
-    password=os.getenv("SPACE_PASSWORD_HASH","")
-    if len(secret)<32 or not password.startswith("scrypt:"):
-        raise HTTPException(503,"Complete the private space setup. See README.")
-    return secret,password
+    if len(secret)<32:
+        raise HTTPException(503,"Complete the server configuration. See README.")
+    return secret
+
+def issue_session(request):
+    secret=config()
+    csrf=secrets.token_urlsafe(24)
+    token=make_token(secret,"session",{"csrf":csrf},time.time()+30*DAY)
+    res=JSONResponse({"signedIn":True,"csrf":csrf,"accessMode":"public","maxBytes":size_limit()})
+    res.set_cookie(COOKIE,token,max_age=30*DAY,httponly=True,secure=origin(request).startswith("https://"),samesite="strict",path="/")
+    return res
 
 def origin(request):
     return os.getenv("APP_ORIGIN",str(request.base_url).rstrip("/")).rstrip("/")
 
 def session(request, required=True):
-    secret,_=config()
+    secret=config()
     data=read_token(secret,request.cookies.get(COOKIE),"session")
-    if not data and required: raise HTTPException(401,"Sign in to your space.")
+    if not data and required: raise HTTPException(401,"Open the workspace again.")
     return data
 
 def auth(request):
@@ -44,10 +51,6 @@ def auth(request):
     if request.method not in ("GET","HEAD") and (request.headers.get("origin")!=origin(request) or request.headers.get("x-csrf")!=data["csrf"]):
         raise HTTPException(403,"Invalid request.")
     return data
-
-def ensure_origin(request):
-    if request.headers.get("origin")!=origin(request) or request.headers.get("x-chati")!="1":
-        raise HTTPException(403,"Invalid request.")
 
 def error(msg,code=400):
     raise HTTPException(code,msg)
@@ -103,6 +106,7 @@ async def guard(request, call_next):
         response=JSONResponse({"detail":"Service unavailable. Check storage configuration and retry."},status_code=503)
     response.headers["X-Content-Type-Options"]="nosniff"
     response.headers["Referrer-Policy"]="no-referrer"
+    response.headers["X-Robots-Tag"]="noindex, nofollow, noarchive"
     response.headers["X-Frame-Options"]="DENY"
     response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https://*.r2.cloudflarestorage.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
     if not request.url.path.startswith("/assets/"):response.headers["Cache-Control"]="no-store"
@@ -123,27 +127,9 @@ def service_worker():
 @app.get("/api/session")
 def get_session(request:Request):
     data=session(request,False)
-    result={"signedIn":bool(data),"maxBytes":size_limit()}
-    if data:
-        result["csrf"]=data["csrf"]
-    return result
-
-@app.post("/api/login")
-def login(body:dict,request:Request):
-    ensure_origin(request)
-    secret,encoded=config()
-    if not verify_password(body.get("password"),encoded):error("Incorrect space password.",401)
-    csrf=secrets.token_urlsafe(24)
-    token=make_token(secret,"session",{"csrf":csrf},time.time()+30*DAY)
-    res=JSONResponse({"signedIn":True,"csrf":csrf})
-    res.set_cookie(COOKIE,token,max_age=30*DAY,httponly=True,secure=origin(request).startswith("https://"),samesite="strict",path="/")
-    return res
-
-@app.post("/api/logout")
-def logout(request:Request):
-    auth(request)
-    res=JSONResponse({"ok":True});res.delete_cookie(COOKIE,path="/")
-    return res
+    if not data:
+        return issue_session(request)
+    return {"signedIn":True,"csrf":data["csrf"],"maxBytes":size_limit(),"accessMode":"public"}
 
 @app.get("/api/inbox")
 def inbox(request:Request,version:str=""):
@@ -162,15 +148,19 @@ def inbox(request:Request,version:str=""):
 def new_note(body:dict,request:Request):
     auth(request)
     text=note(body.get("text",""))
+    title=body.get("title","")
+    if not isinstance(title,str) or len(title)>160:error("Title must contain at most 160 characters.")
+    title=title.strip()
     if not text:error("Write a message first.")
     keep=True
     item_id=body.get("id") or new_id()
     ident(item_id)
     existing=store().get_json(key_for(item_id,True))
     if existing:
-        if existing.get("name") or existing.get("text")!=text:error("Message ID is already in use.",409)
+        if existing.get("name") or existing.get("text")!=text or existing.get("title","")!=title:error("Message ID is already in use.",409)
         return public_item(existing)
     item={"id":item_id,"text":text,"name":"","size":0,"created":time.time(),"expires":None,"keep":True}
+    if title:item["title"]=title
     store().put_json(key_for(item["id"],keep),item)
     return public_item(item)
 
@@ -231,7 +221,6 @@ def complete(item_id:str,request:Request):
     item["created"]=p["created"]
     item["expires"]=None if p["keep"] else p["created"]+7*DAY
     store().put_json(key_for(item_id,p["keep"]),item)
-    # Keep the upload record briefly for idempotent completion if the response is interrupted.
     return public_item(item)
 
 @app.delete("/api/uploads/{item_id}")
@@ -251,14 +240,14 @@ def download(item_id:str,request:Request):
 def share(item_id:str,request:Request):
     auth(request);item=get_item(item_id)
     if not item.get("key"):error("This is a text message.",400)
-    secret,_=config()
+    secret=config()
     expiration=min(time.time()+DAY,item.get("expires") or time.time()+DAY)
     token=make_token(secret,"share",{"id":item_id},expiration)
     return {"url":origin(request)+"/share/"+token,"expires":expiration}
 
 @app.get("/share/{token}")
 def shared_file(token:str):
-    secret,_=config()
+    secret=config()
     grant=read_token(secret,token,"share")
     if not grant:error("Share link expired or invalid.",404)
     item=get_item(grant["id"])
