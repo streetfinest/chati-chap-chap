@@ -110,6 +110,7 @@ async def guard(request, call_next):
     response.headers["X-Frame-Options"]="DENY"
     response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https://*.r2.cloudflarestorage.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
     if not request.url.path.startswith("/assets/"):response.headers["Cache-Control"]="no-store"
+    elif request.url.path.endswith((".js",".css",".woff")):response.headers["Cache-Control"]="no-cache"
     return response
 
 @app.get("/")
@@ -217,6 +218,11 @@ def complete(item_id:str,request:Request):
         store().complete(p["key"],p["upload_id"],parts)
         actual=store().head(p["key"])
     if actual!=p["size"]:error("Uploaded file size could not be verified.",409)
+    existing=store().get_json(key_for(item_id,p["keep"]))
+    if existing:
+        if existing.get("key")!=p["key"] or existing.get("size")!=p["size"]:
+            error("Existing item conflicts with the upload.",409)
+        return public_item(existing)
     item={k:p[k] for k in ("id","name","size","text","key","keep")}
     item["created"]=p["created"]
     item["expires"]=None if p["keep"] else p["created"]+7*DAY
@@ -253,6 +259,39 @@ def shared_file(token:str):
     item=get_item(grant["id"])
     if not item.get("key"):error("File unavailable.",404)
     return RedirectResponse(store().sign_get(item["key"],min(120,max(1,int(grant["exp"]-time.time())))),status_code=303)
+
+@app.patch("/api/inbox/{item_id}")
+def update_item(item_id:str,body:dict,request:Request):
+    auth(request)
+    item=get_item(item_id)
+    allowed={"archived","name"} if item.get("name") else {"archived","title","text"}
+    if not body or set(body)-allowed:
+        error("Invalid item update.")
+    changed=dict(item)
+    if "archived" in body:
+        if type(body["archived"]) is not bool:
+            error("Archived must be true or false.")
+        changed["archived"]=body["archived"]
+    if "name" in body:
+        try:
+            display=safe_name(body["name"])
+        except ValueError as e:
+            error(str(e))
+        # Preserve the original object filename and key; never copy or move an object.
+        changed["display_name"]=display
+    if "title" in body:
+        title=body["title"]
+        if not isinstance(title,str) or len(title)>160:
+            error("Title must contain at most 160 characters.")
+        changed["title"]=title.strip()
+    if "text" in body:
+        text=note(body["text"])
+        if not text:
+            error("Write a message first.")
+        changed["text"]=text
+    changed["modified"]=time.time()
+    store().put_json(key_for(item_id,item["keep"]),changed)
+    return public_item(changed)
 
 @app.delete("/api/inbox/{item_id}")
 def delete(item_id:str,request:Request):

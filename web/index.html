@@ -3,63 +3,33 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#050505">
-<meta name="color-scheme" content="dark">
-<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="theme-color" content="#080a16">
+<meta name="robots" content="noindex,nofollow">
 <title>Chati Chap Chap</title>
-<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="stylesheet" href="/assets/style.css?v=4.1">
-<script type="module" src="/assets/app.js?v=4.1"></script>
+<link rel="icon" href="/assets/icon-192.png">
+<link rel="apple-touch-icon" href="/assets/icon-192.png">
+<link rel="stylesheet" href="/assets/style.css?v=5.0">
+<script type="module" src="/assets/app.js?v=5.0"></script>
 </head>
 <body>
-<div class="app" id="app" data-page="welcome">
-<header class="topbar">
-  <button class="brand" type="button" data-go="welcome" aria-label="Chati Chap Chap home"><span class="brand-mark"><i></i><i></i></span><span>chati chap chap</span></button>
-  <nav class="desktop-nav" aria-label="Main navigation">
-    <button type="button" data-go="library"><span data-icon="folder"></span>My space</button>
-    <button type="button" data-go="upload"><span data-icon="upload"></span>Upload files</button>
-    <button type="button" data-go="text"><span data-icon="note"></span>Save text</button>
-  </nav>
-</header>
-<main class="main" id="main">
-  <section class="page welcome" id="welcome" aria-labelledby="welcome-title">
-    <div class="welcome-copy"><h1 id="welcome-title">Your files.<br>In a moment.</h1><p>Save files, photos and text.<br>Open them whenever you need them.</p><button class="gold-button welcome-button" id="open-space" type="button">Open my space <span data-icon="arrow-right"></span></button><p id="welcome-status" class="message" role="status" hidden></p></div>
-    <div class="welcome-art" id="welcome-art" aria-hidden="true"><div class="art-glow"></div><div class="art-floor"></div><canvas id="liquid-canvas"></canvas><img id="liquid-fallback" src="/assets/gold-glass.webp" alt="" hidden></div>
-  </section>
-  <section class="page library" id="library" hidden aria-labelledby="library-title">
-    <div class="library-heading"><h1 id="library-title">My space</h1><div class="library-controls"><label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Search in my space" aria-label="Search files and text"></label><div class="quick-actions"><button class="gold-button" data-go="upload" type="button"><span data-icon="upload"></span>Upload files</button><button class="gold-button" data-go="text" type="button"><span data-icon="note"></span>Save text</button></div></div></div>
-    <nav class="category-grid" id="categories" aria-label="File categories"></nav>
-    <div class="saved-toolbar"><button class="icon-button refresh" id="refresh" aria-label="Refresh saved items" title="Refresh saved items" type="button"><span data-icon="refresh"></span></button><p id="sync-error" class="message error" role="status" hidden></p></div>
-    <div id="files-list" class="date-groups" aria-live="polite"></div>
-    <div id="empty" class="empty-state glass-panel" hidden><span data-icon="folder"></span><h2 id="empty-title">Nothing saved yet</h2><p id="empty-copy">Upload a file or save some text.</p><button id="empty-action" class="gold-button" type="button" data-go="upload">Upload files</button></div>
-  </section>
-  <section class="page upload" id="upload" hidden aria-labelledby="upload-title">
-    <div class="page-title"><button type="button" class="back-button" data-go="library" aria-label="Back to my space"><span data-icon="arrow-left"></span></button><h1 id="upload-title">Upload files</h1></div>
-    <div class="glass-panel upload-panel">
-      <div class="drop-zone" id="drop"><div class="cloud-art" aria-hidden="true"><svg viewBox="0 0 124 98" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="cloud-fill" x1="0" y1="0" x2=".9" y2="1"><stop stop-color="#18150e"/><stop offset=".38" stop-color="#674920"/><stop offset=".70" stop-color="#22180b"/><stop offset="1" stop-color="#a46a15"/></linearGradient><linearGradient id="cloud-stroke" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff6d3"/><stop offset=".35" stop-color="#e2a532"/><stop offset=".7" stop-color="#a3650f"/><stop offset="1" stop-color="#fff0bc"/></linearGradient></defs><path d="M25 79C12 79 5 69 5 58c0-14 12-24 26-24C35 16 48 8 62 8c19 0 34 13 38 31 12 0 19 9 19 20 0 12-9 20-22 20Z" fill="url(#cloud-fill)" stroke="url(#cloud-stroke)" stroke-width="3.5"/><path d="M25 73C14 73 10 66 10 59c0-12 9-20 24-19C39 20 50 14 62 14c17 0 30 13 33 31" fill="none" stroke="#fff0c9" opacity=".36" stroke-width="2"/><path d="M63 89V38M47 54l16-16 16 16" fill="none" stroke="#f9d681" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></div><h2>Drop your files here</h2><p class="muted">or choose files from your device</p><button class="gold-button browse" id="browse" type="button">Browse files</button><input id="files" type="file" multiple hidden></div>
-      <p id="upload-error" class="message error" role="alert" hidden></p>
+<div id="aquaCrystalCanvas">
+  <div class="ac-stage">
+    <div class="ac-window" data-mode="welcome">
+      <div class="ac-atmosphere" aria-hidden="true"><canvas class="ac-fluid"></canvas></div>
+      <header class="ac-header">
+        <button class="ac-brand" data-go="welcome" aria-label="Chati Chap Chap welcome"><span class="ac-brand-glyph"><span></span><span></span></span><span>chati<span class="ac-brand-light">chapchap</span><b>.</b></span></button>
+        <nav class="ac-command ac-desktop-cmd" aria-label="Workspace modes"></nav>
+        <button class="ac-search-toggle" data-search aria-label="Search files"><span data-glyph="search" aria-hidden="true"></span><span>Search</span></button>
+      </header>
+      <main class="ac-body"></main>
+      <nav class="ac-command ac-mobile-cmd" aria-label="Workspace modes"></nav>
+      <div class="ac-modal-back" hidden><section class="ac-dialog" role="dialog" aria-modal="true" aria-labelledby="ac-dialog-title"></section></div>
+      <div class="ac-toast" role="status" hidden></div>
+      <input class="ac-file-picker" type="file" multiple hidden>
     </div>
-  </section>
-  <section class="page progress-page" id="progress" hidden aria-labelledby="progress-title">
-    <div class="page-title"><button class="back-button" id="progress-back" type="button" aria-label="Back to uploads"><span data-icon="arrow-left"></span></button><h1 id="progress-title">Uploading</h1></div>
-    <div class="upload-progress-layout">
-      <div class="glass-orb" id="glass-orb" role="progressbar" aria-label="Upload progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="orb-inner"><div class="orb-liquid" id="orb-liquid"><div class="liquid-wave wave-one"></div><div class="liquid-wave wave-two"></div><div class="liquid-wave wave-three"></div></div><canvas id="water-canvas" hidden aria-hidden="true"></canvas><div class="orb-glints"></div></div><strong id="progress-percent">0%</strong><div class="orb-shine"></div></div>
-      <div class="progress-details"><h2 id="progress-name"></h2><p class="progress-bytes" id="progress-bytes"></p><div class="progress-track"><div id="progress-fill"></div></div><div class="timers"><div><span>Elapsed</span><strong id="elapsed">00:00</strong></div><div><span>Time left</span><strong id="remaining">—</strong></div><div><span>Speed</span><strong id="speed">—</strong></div></div><p id="queue-info" class="muted queue-info" hidden></p><p id="progress-message" class="message" role="status" hidden></p><div class="progress-actions"><button class="outline-button" id="cancel-upload" type="button">Cancel upload</button><button class="gold-button" id="retry-upload" type="button" hidden>Retry upload</button><button class="gold-button" id="done-upload" type="button" hidden>Back to my space</button></div></div>
-    </div>
-  </section>
-  <section class="page text-page" id="text" hidden aria-labelledby="text-title">
-    <div class="page-title"><button type="button" class="back-button" data-go="library" aria-label="Back to my space"><span data-icon="arrow-left"></span></button><h1 id="text-title">Save text</h1></div>
-    <div class="text-layout"><form class="text-editor" id="note-form"><label for="note-title">Title</label><input id="note-title" maxlength="160" placeholder="Title"><label for="note-text">Text</label><textarea id="note-text" maxlength="12000" placeholder="Write your text here…" required></textarea><button class="gold-button note-save" id="save-note" type="submit"><span data-icon="note"></span>Save text</button><p class="message" id="note-status" role="status" hidden></p></form><section class="saved-notes"><h2>Saved notes</h2><div id="notes-list"></div><p id="notes-empty" class="muted" hidden>No saved notes yet.</p></section></div>
-  </section>
-  <section class="page detail" id="detail" hidden aria-labelledby="detail-title">
-    <div class="page-title"><button type="button" class="back-button" id="detail-back" aria-label="Back"><span data-icon="arrow-left"></span></button><h1 id="detail-title">File preview</h1></div>
-    <div class="detail-panel glass-panel" id="detail-panel"></div>
-  </section>
-</main>
-<nav class="mobile-nav" aria-label="Main navigation"><button data-go="library" type="button"><span data-icon="folder"></span>Files</button><button data-go="upload" type="button"><span data-icon="upload"></span>Upload</button><button data-go="text" type="button"><span data-icon="note"></span>Text</button></nav>
-<div class="toast" id="toast" role="status" hidden></div>
+  </div>
+
 </div>
-<dialog id="delete-dialog"><form method="dialog" class="dialog-content"><h2>Delete item?</h2><p id="delete-name"></p><div class="dialog-actions"><button class="outline-button" value="cancel">Cancel</button><button class="danger-button" value="delete">Delete</button></div></form></dialog>
 </body>
 </html>
