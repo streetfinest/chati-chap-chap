@@ -15,7 +15,7 @@ import {glyph} from './crystal-icons.js';
  const catLabel=c=>c==='archive'?'Archives':c;
  const catInfo=c=>cats.find(x=>x.id===c)||{icon:'file',hue:'#b5c4e7'};
  let files=[],notes=[];
- let mode='welcome',collection='Documents',query='',sort='name',page=1,notePage=1,queuePage=1,queued=[],transfer=null,timer=null,waterFrame=0,toastTimer=null,selected=null,modalType='',next=100,editId=null,draftTitle='',draftText='',photoUrl=null,restartGlow=()=>{};
+ let mode='welcome',collection='Documents',query='',sort='name',page=1,notePage=1,queuePage=1,queued=[],transfer=null,timer=null,waterFrame=0,toastTimer=null,selected=null,modalType='',next=100,editId=null,draftTitle='',draftText='',photoUrl=null;
  const navs=[['library','library','Library'],['transfer','cloud-upload','Transfer'],['text','clipboard-pen','Text']];
  const getAll=()=>files.concat(notes),getItem=id=>getAll().find(f=>f.id===id),isNote=f=>f.note===true,mobile=()=>app.clientWidth<=600;
  const fmt=n=>formatBytes(Math.max(0,Math.round(n||0)));
@@ -84,7 +84,7 @@ import {glyph} from './crystal-icons.js';
   })
  }
  // Preserve the outgoing pane until the new one has unrolled into the same canvas.
- let rolling=null,rollTimer=null,rollStarted=0,rollBack=false;
+ let rolling=null,rollTimer=null,rollBack=false,firstWelcome=true;
  const sceneRank=m=>({welcome:0,library:1,browse:2,archive:2,transfer:3,progress:4,text:5,notes:6}[m]??1);
  function endRoll(){
   clearTimeout(rollTimer);
@@ -104,9 +104,9 @@ import {glyph} from './crystal-icons.js';
  function rollPane(old,from,to){
   if(!old||reduced())return;
   const fresh=body.firstElementChild;if(!fresh)return;
-  rollBack=sceneRank(to)<sceneRank(from);rollStarted=performance.now();app.classList.add('ac-rolling');app.classList.toggle('ac-roll-back',rollBack);
+  rollBack=sceneRank(to)<sceneRank(from);app.classList.add('ac-rolling');app.classList.toggle('ac-roll-back',rollBack);
   fresh.classList.add('ac-entering');body.append(old);rolling={old,fresh};
-  rollTimer=setTimeout(()=>{endRoll();repaintData()},720);
+  rollTimer=setTimeout(()=>{endRoll();repaintData()},560);
  }
  function go(m,opts={}){
    if(m==='progress'&&!transfer){go('transfer');return}
@@ -114,10 +114,10 @@ import {glyph} from './crystal-icons.js';
    closeModal();closeDetail();cancelAnimationFrame(waterFrame);waterFrame=0;
    if(m==='archive'){collection='archive';query='';page=1}
    if(m==='browse'&&opts.cat){collection=opts.cat;query='';page=1}
-   mode=m;app.dataset.mode=m;if(m==='welcome')restartGlow();nav();render();icons();if(change)rollPane(old,from,m)
+   mode=m;app.dataset.mode=m;nav();render();icons();if(change)rollPane(old,from,m)
  }
  function render(){cancelAnimationFrame(waterFrame);waterFrame=0;const fn={welcome:welcome,library:index,browse:browse,archive:browse,transfer:upload,progress:progress,text:editor,notes:savedNotes}[mode]||index;fn();icons()}
- function welcome(){body.innerHTML='<section class="ac-welcome"><div class="ac-welcome-copy"><h1><span class="ac-line"><span>Your files.</span></span><span class="ac-line"><em>In flow.</em></span></h1><p>Move files and keep your text within reach, on any device.</p><button class="ac-primary" data-go="library">Open workspace '+icon('arrow-up-right')+'</button></div></section>'}
+ function welcome(){const intro=firstWelcome?' ac-welcome-intro':'';firstWelcome=false;body.innerHTML='<section class="ac-welcome'+intro+'"><div class="ac-welcome-copy"><h1><span class="ac-line"><span>Your files.</span></span><span class="ac-line"><em>In flow.</em></span></h1><p>Move files and keep your text within reach, on any device.</p><button class="ac-primary" data-go="library">Open workspace '+icon('arrow-up-right')+'</button></div></section>'}
  function collectionRows(){return cats.map(c=>'<button class="ac-index-row" data-collection="'+esc(c.id)+'" data-hue="'+esc(c.id)+'"><span class="ac-index-ico">'+icon(c.icon)+'</span><span class="ac-index-name">'+esc(catLabel(c.id))+'</span><span class="ac-item-count">'+count(c.id)+'</span>'+icon('chevron-right')+'</button>').join('')}
  function index(){body.innerHTML='<section class="ac-canvas"><div class="ac-library-index"><div class="ac-library-intro"><h1>My <span>space.</span></h1><p>Choose a collection to find your files.</p><span class="ac-index-stat">'+getAll().filter(f=>!f.archived).length+' active items</span></div><div class="ac-index" aria-label="Collections">'+collectionRows()+'</div></div></section>'}
  function current(){let a=collection==='archive'?getAll().filter(f=>f.archived):getAll().filter(f=>!f.archived&&(collection==='All files'||f.cat===collection));const q=query.trim().toLowerCase();if(q)a=a.filter(f=>f.name.toLowerCase().includes(q)||f.cat.toLowerCase().includes(q)||(isNote(f)&&f.text.toLowerCase().includes(q)));if(sort==='name')a.sort((a,b)=>a.name.localeCompare(b.name));if(sort==='size')a.sort((a,b)=>(b.size||0)-(a.size||0));if(sort==='date'){a.sort((a,b)=>b.created-a.created)}return a}
@@ -304,8 +304,12 @@ import {glyph} from './crystal-icons.js';
   reset();return {w,h,pixels:px,reset,drop,step,normals,energy:()=>a.reduce((s,x)=>s+x*x,0)}
  }
 
+ let graphicsEvents=null;
  function aurora(){
-  let gl;try{gl=glCanvas.getContext('webgl',{alpha:false,antialias:false,powerPreference:'low-power'})}catch(e){}if(!gl){glCanvas.hidden=true;return}
+  glCanvas.hidden=true;
+  if(graphicsEvents)graphicsEvents.abort();
+  graphicsEvents=new AbortController();const listenerOptions={signal:graphicsEvents.signal};
+  let gl;try{gl=glCanvas.getContext('webgl',{alpha:false,antialias:false,powerPreference:'low-power',preserveDrawingBuffer:true})}catch(e){}if(!gl){glCanvas.hidden=true;return}
   const vs='attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
   const fs=`precision highp float;
 uniform vec2 res;
@@ -352,7 +356,8 @@ void main(){
  vec2 center=aspect<.80?vec2(.02,.30):vec2(.35,.05);
  vec2 q=p-center;
  float d=length(q*vec2(aspect<.80?1.02:.90,aspect<.80?.89:1.06));
- float shape=d+.064*sin(atan(q.y,q.x)*3.+t*.26)+.032*sin(atan(q.y,q.x)*5.-t*.17);
+ float angle=atan(q.y,abs(q.x)<.000001?(q.x<0.?-.000001:.000001):q.x);
+ float shape=d+.064*sin(angle*3.+t*.26)+.032*sin(angle*5.-t*.17);
  // Continuous, gently curved water body. A propagating surface wave perturbs it.
  float mask=1.-smoothstep(.77,.94,shape);
  float e=.0027;
@@ -362,20 +367,20 @@ void main(){
  float kx=(swell(q+vec2(e,0.),t)-swell(q-vec2(e,0.),t))/(2.*e);
  float ky=(swell(q+vec2(0.,e),t)-swell(q-vec2(0.,e),t))/(2.*e);
  // Smooth round meniscus slopes up at the outer contour.
- float lip=exp(-pow((shape-.87)/.10,2.));
- vec2 slope=vec2(kx,ky)*.24 + waveGrad*.8 - normalize(q+vec2(.0001))*lip*.82;
+ float lip=g(shape-.87,.10);
+ vec2 slope=vec2(kx,ky)*.24 + waveGrad*.8 - (q/max(length(q),.000001))*lip*.82;
  vec3 n=normalize(vec3(-slope,1.)),r=reflect(vec3(0.,0.,-1.),n);
  vec3 tangent=refract(vec3(0.,0.,-1.),n,1./1.333);
  vec2 bent=q+tangent.xy*.44;
  vec3 tint=colorWell(bent,t);
  vec3 env=studio(r);
- float fres=.025+.975*pow(1.-n.z,2.8);
+ float fres=.025+.975*pow(clamp(1.-n.z,0.,1.),2.8);
  // Curved refractive surface focuses bright colored light in distorted veins, not a translated texture.
  float veins=.5+.5*sin(bent.x*11.+bent.y*6.+1.8*sin(bent.y*9.-t*.42));
  float veins2=.5+.5*sin(bent.y*15.-bent.x*5.+1.3*sin(bent.x*9.+t*.37));
- float caustic=pow(veins,9.)*.22+pow(veins2,13.)*.17;
+ float caustic=pow(clamp(veins,0.,1.),9.)*.22+pow(clamp(veins2,0.,1.),13.)*.17;
  float pulse=clamp(abs(waveLap)*1.1,0.,.20);
- vec3 water=tint*(.24+.39*pow(n.z,1.4)+caustic*.3+pulse)+env*(.22+.60*fres);
+ vec3 water=tint*(.24+.39*pow(clamp(n.z,0.,1.),1.4)+caustic*.3+pulse)+env*(.22+.60*fres);
  water+=vec3(.75,1.12,1.22)*pow(max(0.,dot(r,normalize(vec3(-.46,.4,.78)))),52.)*1.22;
  water+=vec3(.13,.95,.81)*lip*.48;water+=tint*min(.32,length(waveGrad)*.26);
  vec3 bg=vec3(.004,.007,.021)+colorWell(q*.72,t)*.09*exp(-d*d*1.4);
@@ -405,20 +410,22 @@ uniform vec2 res;
 uniform vec4 boxes[3];
 uniform vec3 radius;
 uniform float time;
+float gaussian(float x,float w){float u=x/w;return exp(-u*u);}
 float sdRound(vec2 p,vec2 halfSize,float r){
  vec2 q=abs(p)-max(halfSize-vec2(r),vec2(1.));
  return min(max(q.x,q.y),0.)+length(max(q,0.))-r;
 }
 vec3 sampleScene(vec2 p){return texture2D(scene,clamp(p/res,0.,1.)).rgb;}
 vec3 shadeLens(vec2 p,vec4 box,float r,vec3 base){
+ if(box.z<2.0||box.w<2.0)return base;
  vec2 local=p-(box.xy+box.zw*.5);
  float d=sdRound(local,box.zw*.5,r);
- if(d>1.0||box.z<2.0||box.w<2.0)return base;
+ if(d>1.0)return base;
  float inside=-d;
  vec2 normal=normalize(vec2(sdRound(local+vec2(.65,0.),box.zw*.5,r)-sdRound(local-vec2(.65,0.),box.zw*.5,r),sdRound(local+vec2(0.,.65),box.zw*.5,r)-sdRound(local-vec2(0.,.65),box.zw*.5,r))+vec2(.0001));
  // The curved edge of a lens strongly bends light; the center acts almost flat.
  float bend=exp(-max(inside,0.)/15.5);
- float edgeBand=exp(-pow((inside-8.)/10.5,2.));
+ float edgeBand=gaussian(inside-8.,10.5);
  vec2 central=local/max(box.zw*.5,vec2(1.));
  float depth=.65+.35*cos(local.y*.020+local.x*.013+time*.46);
  vec2 shift=normal*(32.*bend+7.*edgeBand)+central*(2.7+2.1*depth);
@@ -433,8 +440,8 @@ vec3 shadeLens(vec2 p,vec4 box,float r,vec3 base){
  refracted=mix(refracted,haze,.32*(1.-bend));
  float F=.035+.52*pow(bend,2.05);
  float lighting=clamp(dot(normal,normalize(vec2(-.57,.8))),0.,1.);
- float rim=exp(-pow((inside-.85)/1.5,2.));
- float secondary=exp(-pow((inside-12.)/3.2,2.));
+ float rim=gaussian(inside-.85,1.5);
+ float secondary=gaussian(inside-12.,3.2);
  vec3 glass=refracted*(.42+.32*bend)+vec3(.023,.038,.076)*(1.-bend);
  glass+=mix(vec3(.19,.16,.33),vec3(.73,1.,1.),lighting)*F*.27;
  glass+=vec3(.77,.97,1.)*rim*(.24+.40*lighting);
@@ -482,9 +489,7 @@ void main(){
    const elements=[mode==='welcome'?null:body.querySelector('.ac-canvas:not(.ac-outgoing)'),mode==='welcome'?null:root.querySelector(mobile()?'.ac-mobile-cmd':'.ac-desktop-cmd'),modal.hidden?null:dialog];
    const packed=new Float32Array(12);
    elements.forEach((el,i)=>{if(!el)return;const b=el.getBoundingClientRect();if(b.width<1||b.height<1)return;let x=(b.left-r.left)*sx,y=(r.bottom-b.bottom)*sy,bw=b.width*sx,bh=b.height*sy;
-    if(i===0&&rolling){const raw=Math.min(1,(performance.now()-rollStarted)/670),u=1-Math.pow(1-raw,2.3);
-      if(mobile()){if(rollBack)y+=bh*(1-u);bh*=u}else{if(!rollBack)x+=bw*(1-u);bw*=u}
-    }
+    
     packed.set([x,y,bw,bh],i*4)});
    gl.uniform2f(opticsLocations.res,w,h);gl.uniform4fv(opticsLocations.boxes,packed);gl.uniform3f(opticsLocations.radius,25*sx,19*sx,23*sx);gl.uniform1f(opticsLocations.time,clock);
    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,sceneTexture);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
@@ -507,19 +512,18 @@ void main(){
    const points=phone?[[.52,.72],[.80,.82],[.25,.62],[.74,.51],[.38,.9]]:[[.72,.58],[.91,.77],[.52,.78],[.83,.31],[.60,.51]];
    const pos=points[dropIndex++%points.length];sim.drop(pos[0],pos[1],first?.26:.13,first?4.7:4.2);
   }
-  restartGlow=()=>{start=performance.now();last=0;clock=0;acc=0;dropIndex=0;nextDrop=.65;pendingImpact=true;if(sim)sim.reset()};
   const touchWater=(e,strong)=>{if(!sim||reduced())return;const now=performance.now(),r=app.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=1-(e.clientY-r.top)/r.height;if(x<0||x>1||y<0||y>1)return;
    if(now-lastMove<(strong?38:105)||(!strong&&Math.hypot(x-lastX,y-lastY)<.034))return;
    lastMove=now;lastX=x;lastY=y;sim.drop(x,y,strong?.21:.062,strong?4.5:3.5);
   };
-  app.addEventListener('pointermove',e=>{if(mode==='welcome')touchWater(e,!!e.buttons)});
-  app.addEventListener('pointerdown',e=>{if(mode==='welcome')touchWater(e,true)});
+  app.addEventListener('pointermove',e=>{if(mode==='welcome')touchWater(e,!!e.buttons)},listenerOptions);
+  app.addEventListener('pointerdown',e=>{if(mode==='welcome')touchWater(e,true)},listenerOptions);
   function frame(now){
-   if(!glCanvas.isConnected||gl.isContextLost())return;
-   const quiet=reduced(),interval=quiet?300:mode==='welcome'||app.classList.contains('ac-rolling')?24:48;
+   if(!glCanvas.isConnected||gl.isContextLost()||listenerOptions.signal.aborted)return;
+   const quiet=reduced(),interval=quiet?300:mobile()?32:24;
    if(!document.hidden&&now-last>interval){
     const r=app.getBoundingClientRect(),s=Math.min(1.35,limit/Math.max(r.width,r.height,1)),w=Math.max(1,Math.round(r.width*s)),h=Math.max(1,Math.round(r.height*s));
-    if(glCanvas.width!==w||glCanvas.height!==h){glCanvas.width=w;glCanvas.height=h;gl.viewport(0,0,w,h)}
+    if(glCanvas.width!==w||glCanvas.height!==h){if(glCanvas.width!==w)glCanvas.width=w;if(glCanvas.height!==h)glCanvas.height=h;gl.viewport(0,0,w,h)}
     const optical=setupTarget(w,h);gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(attr);gl.vertexAttribPointer(attr,2,gl.FLOAT,false,0,0);gl.activeTexture(gl.TEXTURE0);
     prepare(w,h);
     if(pendingImpact){strike(true);pendingImpact=false}
@@ -530,11 +534,12 @@ void main(){
     }
     gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,waveTexture);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,sim.w,sim.h,gl.RGBA,gl.UNSIGNED_BYTE,sim.normals());
     gl.uniform2f(res,w,h);gl.uniform1f(t,quiet?2:clock);gl.uniform2f(p,0,0);gl.uniform1f(intro,quiet?1:Math.min(1,(now-start)/1850));
-    gl.bindFramebuffer(gl.FRAMEBUFFER,optical?framebuffer:null);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);if(optical)paintGlass(w,h,clock);last=now
+    gl.bindFramebuffer(gl.FRAMEBUFFER,optical?framebuffer:null);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);if(optical)paintGlass(w,h,clock);glCanvas.hidden=false;last=now
    }
    requestAnimationFrame(frame)
   }
-  glCanvas.addEventListener('webglcontextlost',e=>{e.preventDefault();glCanvas.hidden=true;app.classList.remove('ac-optics-on')});requestAnimationFrame(frame);
+  glCanvas.addEventListener('webglcontextlost',e=>{e.preventDefault();glCanvas.hidden=true;app.classList.remove('ac-optics-on')},listenerOptions);
+  glCanvas.addEventListener('webglcontextrestored',()=>aurora(),listenerOptions);requestAnimationFrame(frame);
  }
  go('welcome');aurora();session().then(()=>refresh()).catch(e=>toast(e.message));setInterval(()=>{if(!document.hidden&&signedIn)refresh()},12000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&signedIn)refresh()});window.addEventListener('online',()=>{if(signedIn)refresh(true)});if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 })();
