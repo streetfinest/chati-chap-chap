@@ -1,53 +1,51 @@
-# Chati Chap Chap 4.1 — Liquid Gold, Public Edition
+# Chati Chap Chap 5.0 — Aqua Crystal
 
-Open the ordinary website address on any phone or PC. Select Open my space; no password, account, access key, or special link is required.
+The approved responsive unified workspace uses real-time damped water waves, optical glass refraction, rolling navigation, local Space Grotesk and Manrope fonts, and a liquid progress indicator tied to actual uploaded bytes.
 
-The six approved black-and-gold screens and liquid animations are unchanged. The app continues to use the existing Cloudflare R2 bucket, file object keys, metadata, and permanent storage prefixes.
+## Update your existing Vercel website
 
-## Update the existing Vercel project
-
-1. Verify the current website and download a backup of important files. For a complete backup, copy the existing R2 bucket contents, including the JSON metadata under `inbox/keep/`. Do not delete, empty, rename, or generate a replacement bucket. A Git or Vercel rollback cannot restore deleted R2 objects.
-2. Back up the GitHub repository connected to the existing Vercel project.
-3. Extract this ZIP and copy the contents of `chati-chap-chap-v4-public` into the root of that repository. Keep your .git directory and other deployment configuration safe; remove obsolete private-access setup scripts from the previous package if present. Do not commit actual credentials.
-4. In Vercel, keep the current environment variables unchanged:
+1. Open your current website and write down the number of files and text items. Download a copy of your most important files. For a complete backup, retain a copy of all R2 bucket objects, including the JSON metadata. Do not empty, rename or replace the bucket.
+2. Open the **existing GitHub repository connected to the existing Vercel project** (the repository used for 4.1). Back up the current repository or create a branch/tag such as `before-aqua-crystal`. Keep its deployment settings.
+3. Extract this ZIP. Upload the **contents** of the `chati-chap-chap-v5-aqua-crystal` folder into the root of the same repository. The repository root must contain `app.py`, `requirements.txt`, `storage.py` and `web/`. Do not put the project inside a second nested folder. GitHub will update same-named files. Do not delete unrelated deployment configuration or commit your actual `.env` file.
+4. Commit to the branch connected to your existing Vercel production project. Vercel should start a new deployment automatically. If it does not, open that existing project → Deployments and deploy the latest commit. Keep the FastAPI/Python configuration and root directory the same as before.
+5. Keep every existing environment variable unchanged:
 
    | Variable | Action |
    |---|---|
    | APP_SECRET | Keep existing value |
-   | APP_ORIGIN | Keep existing production URL |
+   | APP_ORIGIN | Keep existing website URL |
    | R2_ACCOUNT_ID | Keep existing value |
-   | R2_BUCKET | Keep existing bucket |
+   | R2_BUCKET | Keep the same bucket |
    | R2_ACCESS_KEY_ID | Keep existing value |
    | R2_SECRET_ACCESS_KEY | Keep existing value |
    | MAX_FILE_BYTES | Keep existing value, if configured |
 
-   The public edition ignores the older SPACE_PASSWORD_HASH, SPACE_ACCESS_MODE and SPACE_LINK_KEY settings. There is no need to generate a key or change the access settings. The R2 bucket itself must remain private. APP_SECRET is used internally to establish anonymous browser sessions and protect requests from cross-site actions; users never enter it.
-5. Commit and push to the branch connected to the existing Vercel production project. Ensure the framework preset is FastAPI or automatic detection. Wait for the deployment to be Ready.
-6. Open the original website address. Verify the old file list and download an existing file. Upload a small new file, save a note and confirm they appear on both PC and phone.
+   No login/password is added. Do not create a new bucket or generate new credentials. The R2 bucket itself stays private. Older password/private-link environment variables may remain; public mode ignores them.
 
-No database migration, file conversion, bucket recreation or object deletion occurs during this upgrade. Existing compatible V2/V3/V4 permanent R2 entries remain readable. The application does not restore files that were already deleted, expired or stored in another bucket.
+6. When Vercel says Ready, open the original website URL. Click Open workspace. Compare your existing file and text counts and download one old file. Check Library and Archives on both PC and phone. Upload one small test file, save a test note, and confirm both devices see them. Refresh or use Ctrl+F5 if the previous design is cached.
+7. If the list is unexpectedly empty, **do not delete anything or change the bucket**. Verify the R2 environment variables and deployment logs. Roll back in Vercel to the last known-good production deployment if necessary. A source rollback does not restore deleted R2 objects.
 
-## Public access
+## What is preserved
 
-Anyone who knows the site address can read, download, add and delete the shared items. This edition is intentionally public. Do not store sensitive or confidential content. Keep an independent backup of important files and consider traffic/abuse controls in your Vercel dashboard. Provider usage quotas and charges apply.
+- Existing R2 object identifiers and prefixes `files/keep/`, `inbox/keep/`, legacy temporary entries and resumable `pending/` metadata.
+- Existing R2 credentials, storage implementation, upload part protocol, browser session mechanism and original item creation timestamps.
+- Direct-to-R2 multipart upload data path, including resumable uploads and large supported files.
 
-## First-time setup
-
-A private R2 bucket, scoped R2 API token, APP_ORIGIN and APP_SECRET are required if the site was never configured before. See .env.example and r2-cors.json. APP_SECRET must be at least 32 characters. Generate a new one only if it does not already exist:
-
-```powershell
-python -c "import secrets; print(secrets.token_urlsafe(48))"
-```
-
-Preserve the permanent prefixes `files/keep/` and `inbox/keep/`. Configure incomplete multipart uploads and `pending/` metadata to expire after seven days. Keep R2 storage credentials out of Git.
+There is no migration or deletion on first launch. Existing items without an archive flag are active by default. Archive/restore changes only metadata, never file bytes. Rename changes the displayed filename; the original stored filename and download name remain unchanged. Text edits update the existing note identifier. Delete is a separate deliberate permanent action requiring confirmation.
 
 ## Daily use
 
-Choose or drop files to upload. Uploading starts automatically. Progress, speed and remaining time are calculated from actual transfer events. Text notes support optional titles. Files and notes are grouped by date and type, and cross-device updates sync every 12 seconds. Open an item to download, copy or delete it. On interrupted uploads, use Retry upload or reselect the original file in the same browser.
+Open the ordinary website link on a PC or mobile browser. Select a collection in Library, open a file for actions, or use the three-mode command dock. Select files in Transfer and press Start upload. Progress, speed, elapsed time and remaining time are derived from the real multipart upload. Pause/resume uses the existing resumable upload protocol. Cancelling a queue preserves files that have already completed. Saved text is synchronized automatically; notes and files may be archived and restored.
 
-The welcome artwork is dynamically rendered with simulated refraction and reflections. The progress circle uses a live mathematical liquid surface. Browsers without WebGL use a glass fallback image. Reduced-motion preferences are respected.
+The responsive application automatically uses desktop navigation or a mobile dock. No preview-device switch or example-data controls remain. Both optics and water animation have a non-WebGL fallback and honor reduced-motion preferences.
 
-## Development checks
+## Public workspace
+
+As requested, anyone who knows the website address can open, read, add, edit and delete shared items. Do not store confidential content. Keep independent backups and consider provider usage limits. Public access does not make the R2 bucket itself public.
+
+## Development and checks
+
+With Python and Node installed, from the repository root:
 
 ```powershell
 python -m pip install -r requirements.txt
@@ -55,4 +53,8 @@ python -m unittest discover -s tests -v
 node tests/transfer.test.mjs
 node tests/model.test.mjs
 node tests/uploader.test.mjs
+node tests/live-model.test.mjs
+node tests/crystal-runtime.test.mjs
 ```
+
+For a fresh development installation only, configure `.env.example` values as environment variables before running `python app.py`. Do not point development or test storage at production. Tests use isolated fake/byte stores. See VERIFICATION.md for test scope.
