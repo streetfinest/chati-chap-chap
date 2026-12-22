@@ -5,48 +5,31 @@ import {formatBytes} from '../web/transfer.js';
 import {duration} from '../web/model.js';
 import {normalizeItem,collectionFor} from '../web/live-model.js';
 import {glyph} from '../web/crystal-icons.js';
-const oldId='a'.repeat(32),noteId='b'.repeat(32),newId='c'.repeat(32);
-let rows=[{id:oldId,name:'Old file.pdf',size:123456,created:1700000000,text:'',keep:true},{id:noteId,name:'',title:'Old text',text:'Existing note',created:1700000001,keep:true}];
-let uploadAttempts=0,aborted=0,draws=0,now=100,raf=null;
-const gl=new Proxy({getShaderParameter:()=>true,getProgramParameter:()=>true,getUniformLocation:()=>1,getAttribLocation:()=>0,checkFramebufferStatus:()=>123,isContextLost:()=>false,FRAMEBUFFER_COMPLETE:123,drawArrays(){draws++}}, {get(o,k){if(k in o)return o[k];if(/^[A-Z_0-9]+$/.test(k))return 1;return ()=>({})}});
-class Element{
- constructor(name=''){this.name=name;this.dataset={};this.events={};this.map={};this.clientWidth=950;this.clientHeight=720;this.classList={s:new Set,add:x=>this.classList.s.add(x),remove:x=>this.classList.s.delete(x),contains:x=>this.classList.s.has(x),toggle:(x,v)=>v?this.classList.s.add(x):this.classList.s.delete(x)};this.style={setProperty(){}};this.isConnected=true;this.hidden=name==='.ac-modal-back';this.disabled=false;this._html='';this.value='';this.firstElementChild=null}
- set innerHTML(v){this._html=v;this.map={};this.firstElementChild=v?new Element('pane'):null}get innerHTML(){return this._html}
- querySelector(x){return this.map[x]??=new Element(x)}querySelectorAll(){return []}addEventListener(k,f){this.events[k]=f}
- setAttribute(){}removeAttribute(){}getBoundingClientRect(){return {left:0,top:0,right:950,bottom:720,width:950,height:720}}
- cloneNode(){return new Element('clone')}contains(){return true}getContext(t){return this.name==='.ac-fluid'&&t==='webgl'?gl:null}remove(){}append(){}focus(){}click(){}
+const oldId='a'.repeat(32),noteId='b'.repeat(32),fileId='c'.repeat(32),newId='d'.repeat(32);
+let rows=[{id:oldId,name:'Existing PDF.pdf',size:123456,created:1700000000,keep:true},{id:noteId,name:'',title:'Existing heading',text:'Existing note',created:1700000001,keep:true},{id:fileId,name:'Archived.pdf',size:9,created:1700000002,archived:true}];
+let current,clipboard='',calls=[],attempts=0;
+class El {
+ constructor(hidden=false){this.dataset={};this.style={setProperty(){}};this.hidden=hidden;this.disabled=false;this.isConnected=true;this.events={};this.innerHTML='';this.classList={add(){},remove(){}}}
+ querySelector(){return null}querySelectorAll(){return []}addEventListener(a,b){this.events[a]=b}setAttribute(){}removeAttribute(){}replaceWith(n){current=n}focus(){}contains(){return true}
 }
-const root=new Element('root');
+const root=new El(),win=new El(),stage=new El(),overlay=new El(true),toast=new El(true),picker=new El();
+stage.querySelector=()=>current;stage.append=n=>{current=n};root.querySelector=s=>({'.ccp-window':win,'.ccp-stage':stage,'.ccp-overlay':overlay,'.ccp-toast':toast,'.ccp-file-picker':picker}[s]||null);
 const response=data=>({ok:true,status:200,json:async()=>structuredClone(data)});
-async function fakeFetch(path,opts){
- if(path==='/api/session')return response({signedIn:true,csrf:'test',maxBytes:10000000});
- if(path.startsWith('/api/inbox')&&opts.method==='GET')return response({items:rows,version:String(Date.now())});
- if(path.startsWith('/api/inbox/')&&opts.method==='PATCH'){
-  const id=path.split('/').pop(),obj=rows.find(x=>x.id===id),body=JSON.parse(opts.body);for(const [k,v] of Object.entries(body))obj[k==='name'?'display_name':k]=v;return response(obj)
- }
- if(path==='/api/note'){const b=JSON.parse(opts.body);const obj={id:b.id,name:'',title:b.title,text:b.text,created:Date.now()/1000,keep:true};rows.push(obj);return response(obj)}
- throw Error('Unexpected '+opts.method+' '+path)
-}
-function fakeUpload(file,{signal,onPending,onProgress}){
- uploadAttempts++;
- onPending({id:'pending123',key:'local-example'});
- onProgress({phase:'uploading',done:file.size/4,rate:1024,elapsed:1});
- return new Promise((resolve,reject)=>{
-  const delay=setTimeout(()=>{const item={id:newId,name:file.name,size:file.size,text:'',created:Date.now()/1000,keep:true};rows.push(item);onPending(null);onProgress({phase:'complete',done:file.size,rate:1024,elapsed:2});resolve(item)},60);
-  signal.addEventListener('abort',()=>{clearTimeout(delay);reject(new DOMException('Paused','AbortError'))},{once:true});
- })
-}
-const context={document:{getElementById:()=>root,createElement:()=>new Element(),hidden:false,addEventListener(){}},window:{addEventListener(){},location:{}},performance:{now:()=>now},matchMedia:()=>({matches:false}),requestAnimationFrame:f=>(raf=f,1),cancelAnimationFrame(){},ResizeObserver:class{observe(){}},setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){},navigator:{clipboard:{writeText:async()=>{}}},URL:{createObjectURL:()=>'',revokeObjectURL(){}},console,devicePixelRatio:1,fetch:fakeFetch,crypto,AbortController,DOMException,formatBytes,duration,normalizeItem,collectionFor,glyph,uploadFile:fakeUpload,abortPending:async()=>{aborted++}};
-let src=fs.readFileSync(new URL('../web/app.js',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace("go('welcome');aurora();","globalThis.test={go,enterWorkspace,refresh,modify,addFiles,startUpload,pauseResume,cancelTransfer,files:()=>files,notes:()=>notes,transfer:()=>transfer,queued:()=>queued,mode:()=>mode,app,body,rolling:()=>rolling,endRoll};go('welcome');aurora();");
+async function fetchFake(path,opts){calls.push([path,opts.method]);if(path==='/api/session')return response({signedIn:true,csrf:'csrf',maxBytes:10000000});if(path.startsWith('/api/inbox')&&opts.method==='GET')return response({items:rows,version:'2'});const payload=opts.body?JSON.parse(opts.body):{};if(path==='/api/note'){const f={id:payload.id,name:'',title:payload.title,text:payload.text,created:1700000010};rows.unshift(f);return response(f)}if(path.startsWith('/api/inbox/')&&opts.method==='PATCH'){let f=rows.find(x=>x.id===path.split('/').pop());if(payload.name){f.display_name=payload.name;delete payload.name}Object.assign(f,payload);return response(f)}throw Error('Unexpected request '+path)}
+const context={document:{querySelector:()=>root,createElement:()=>new El()},matchMedia:()=>({matches:true}),ResizeObserver:class{observe(){}},setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){},navigator:{clipboard:{writeText:async v=>{clipboard=v}}},crypto:{randomUUID:()=>newId},fetch:fetchFake,URL,performance,AbortController,console,formatBytes,duration,normalizeItem,collectionFor,glyph,uploadFile:async(f,{onProgress})=>{attempts++;onProgress({phase:'uploading',done:f.size,rate:5});const raw={id:'e'.repeat(32),name:f.name,size:f.size,created:1700000020};rows.unshift(raw);return raw},abortPending:async()=>{}};
+const src=fs.readFileSync(new URL('../web/app.js',import.meta.url),'utf8').replace(/^import .*;$/gm,'').replace('refresh();opening();setInterval','globalThis.test={go,enterWorkspace,views,saveText,updateHeading,updateEditor,openTextEditor,copyText,archiveText,restoreText,modify,addFiles,startUpload,files:()=>files,notes:()=>notes,draft:currentDraft,heading:currentHeading,edit:()=>textEditId,page:()=>page,transfer:()=>transfer};refresh();opening();setInterval');
 vm.createContext(context);vm.runInContext(src,context);const t=context.test;
-await t.enterWorkspace();assert.equal(t.mode(),'library');assert.equal(t.files()[0].name,'Old file.pdf');assert.equal(t.notes()[0].text,'Existing note');assert(t.body.innerHTML.includes('Documents'));
-now=200;raf(now);assert(draws===2);assert(t.app.classList.contains('ac-optics-on'));
-assert(t.rolling());t.endRoll();assert(!t.rolling());
-await t.modify(oldId,{archived:true},'Archived');assert(t.files()[0].archived);await t.modify(oldId,{archived:false},'Restored');assert(!t.files()[0].archived);
-await t.modify(oldId,{name:'Renamed.pdf'},'Renamed');assert.equal(t.files()[0].name,'Renamed.pdf');assert.equal(t.files()[0].originalName,'Old file.pdf');
-t.go('transfer');t.endRoll();t.addFiles([{name:'New.txt',size:1024,type:'text/plain'}]);assert.equal(t.queued().length,1);
-t.startUpload();assert.equal(t.mode(),'progress');assert.equal(t.transfer().state,'running');t.pauseResume();await new Promise(r=>setTimeout(r,0));assert.equal(t.transfer().state,'paused');t.pauseResume();await new Promise(r=>setTimeout(r,90));assert.equal(t.transfer().state,'complete');assert.equal(t.files().find(x=>x.id===newId).size,1024);assert.equal(uploadAttempts,2);
-t.go('transfer');t.endRoll();t.addFiles([{name:'Cancelled.txt',size:123,type:'text/plain'}]);t.startUpload();await t.cancelTransfer();await new Promise(r=>setTimeout(r,0));assert.equal(t.transfer(),null);assert.equal(aborted,1);assert(!t.files().some(x=>x.name==='Cancelled.txt'));
-t.app.clientWidth=392;t.app.clientHeight=720;
-for(const m of ['library','browse','transfer','text','notes','archive','welcome']){t.go(m,m==='browse'?{cat:'Documents'}:{});t.endRoll()}
-console.log('Crystal runtime: live list normalization, metadata mutations, two-pass frame calls, rolling navigation, upload state, pause/resume, cancel, and both responsive branches passed with mocked browser/network.');
+assert.match(current.innerHTML,/Your files/);
+await t.enterWorkspace(new El());assert.equal(t.page(),'library');assert.match(current.innerHTML,/2 active items/);
+await t.go('category',null,'Documents');assert.match(current.innerHTML,/Existing PDF.pdf/);
+for(const cat of ['Photos','Videos','Applications','Other files']){await t.go('category',null,cat);assert.match(current.innerHTML,/No matching items/)}
+await t.go('text');assert.match(current.innerHTML,/Text heading/);assert.match(current.innerHTML,/Existing heading/);
+t.openTextEditor('new');t.updateHeading('New heading');t.updateEditor('Unsaved draft');
+const before=current,oldCalls=calls.length;await t.copyText(noteId,new El());assert.equal(clipboard,'Existing note');assert.equal(t.edit(),'new');assert.equal(t.draft(),'Unsaved draft');assert.equal(t.heading(),'New heading');assert.equal(current,before);assert.equal(calls.length,oldCalls);
+await t.saveText(new El());assert(t.notes().some(x=>x.heading==='New heading'&&x.text==='Unsaved draft'));assert.equal(t.edit(),newId);
+t.openTextEditor(noteId);t.updateHeading('Updated heading');t.updateEditor('Updated content');await t.saveText(new El());assert.equal(t.notes().find(n=>n.id===noteId).heading,'Updated heading');assert.equal(t.notes().find(n=>n.id===noteId).created,1700000001);
+await t.archiveText(noteId,new El());assert(t.notes().find(n=>n.id===noteId).archived);await t.go('archive');assert.match(current.innerHTML,/Archived.pdf/);assert.match(current.innerHTML,/Updated heading/);await t.restoreText(noteId,new El());assert(!t.notes().find(n=>n.id===noteId).archived);
+await t.modify(oldId,{name:'New filename.pdf'},'Renamed');assert.equal(t.files().find(f=>f.id===oldId).originalName,'Existing PDF.pdf');
+await t.go('search');assert.match(current.innerHTML,/Search by file name/);
+await t.go('transfer');t.addFiles([{name:'Upload test.pdf',size:100}]);assert.match(current.innerHTML,/Upload test.pdf/);t.startUpload();await new Promise(r=>setTimeout(r,10));assert.equal(t.transfer().state,'complete');assert.equal(attempts,1);assert.match(current.innerHTML,/All done/);assert(t.files().some(f=>f.name==='Upload test.pdf'));
+console.log('Ocean Noir: real API adapters, 12 views, heading save/edit, direct clipboard without editor changes, archive/restore, rename, upload integration passed');
