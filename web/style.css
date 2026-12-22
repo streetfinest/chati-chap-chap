@@ -506,3 +506,26 @@ body{overflow:hidden;overscroll-behavior:none}
  #aquaCrystalCanvas .ac-progress-layout{gap:9px}
  #aquaCrystalCanvas .ac-liquid{width:125px}
 }
+
+#aquaCrystalCanvas .ac-window{transition:none}
+#aquaCrystalCanvas .ac-canvas{animation:none;opacity:1;transform:none}
+#aquaCrystalCanvas .ac-rolling .ac-body{perspective:none}
+#aquaCrystalCanvas .ac-entering,
+#aquaCrystalCanvas .ac-outgoing{animation-duration:.52s!important;animation-timing-function:cubic-bezier(.25,.72,.18,1)!important;opacity:1;transform:none;will-change:clip-path}
+#aquaCrystalCanvas .ac-entering:not(.ac-welcome):after{animation-duration:.52s;width:30px}
+@keyframes acRollOpen{from{clip-path:inset(0 0 0 100%);opacity:1}to{clip-path:inset(0);opacity:1}}
+@keyframes acRollClose{from{clip-path:inset(0);opacity:1}to{clip-path:inset(0 100% 0 0);opacity:1}}
+@keyframes acRollOpenBack{from{clip-path:inset(0 100% 0 0);opacity:1}to{clip-path:inset(0);opacity:1}}
+@keyframes acRollCloseBack{from{clip-path:inset(0);opacity:1}to{clip-path:inset(0 0 0 100%);opacity:1}}
+@keyframes acRollUp{from{clip-path:inset(100% 0 0 0);opacity:1}to{clip-path:inset(0);opacity:1}}
+@keyframes acRollAway{from{clip-path:inset(0);opacity:1}to{clip-path:inset(0 0 100% 0);opacity:1}}
+@keyframes acRollDown{from{clip-path:inset(0 0 100% 0);opacity:1}to{clip-path:inset(0);opacity:1}}
+@keyframes acRollAwayDown{from{clip-path:inset(0);opacity:1}to{clip-path:inset(100% 0 0 0);opacity:1}}
+@container(max-width:600px){#aquaCrystalCanvas .ac-entering:not(.ac-welcome):after{width:100%;height:30px}}
+#aquaCrystalCanvas .ac-welcome:not(.ac-welcome-intro) h1 .ac-line>span,
+#aquaCrystalCanvas .ac-welcome:not(.ac-welcome-intro) h1 .ac-line>em,
+#aquaCrystalCanvas .ac-welcome:not(.ac-welcome-intro) p,
+#aquaCrystalCanvas .ac-welcome:not(.ac-welcome-intro) .ac-primary{animation:none}
+@media(prefers-reduced-motion:reduce){
+ #aquaCrystalCanvas .ac-entering,#aquaCrystalCanvas .ac-outgoing,#aquaCrystalCanvas .ac-entering:after{animation:none!important}
+}
