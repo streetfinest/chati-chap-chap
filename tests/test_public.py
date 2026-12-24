@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 from fastapi.testclient import TestClient
 import app as module
-from test_api import FakeStore,ENV
+from test_api import FakeStore,ENV,PASSWORD
 
 ORIGIN={"Origin":"http://testserver","X-Chati":"1"}
 
@@ -21,13 +21,13 @@ class PublicTests(unittest.TestCase):
         self.mock.stop()
         self.env.stop()
     def open_workspace(self,client):
-        response=client.get("/api/session")
+        response=client.post("/api/login",json={"password":PASSWORD},headers=ORIGIN)
         self.assertEqual(response.status_code,200)
-        self.assertEqual(response.json()["accessMode"],"public")
+        self.assertEqual(response.json()["accessMode"],"password")
         self.assertTrue(response.json()["signedIn"])
         self.assertIn("HttpOnly",response.headers.get("set-cookie",""))
         return {**ORIGIN,"X-CSRF":response.json()["csrf"]}
-    def test_no_private_link_or_password_required(self):
+    def test_password_required(self):
         self.assertEqual(self.pc.get("/").status_code,200)
         self.assertNotIn(b'id="login-form"',self.pc.get("/").content)
         self.assertEqual(self.pc.get("/api/inbox").status_code,401)
@@ -54,7 +54,7 @@ class PublicTests(unittest.TestCase):
         rows=self.phone.get("/api/inbox").json()["items"]
         self.assertEqual({item["id"] for item in rows},{file_id,note_id})
         self.assertEqual(self.phone.get("/api/download/"+file_id,follow_redirects=False).status_code,303)
-        self.assertEqual(set(self.fake.rows),keys_before)
+        self.assertEqual({k for k in self.fake.rows if not k.startswith("security/")},keys_before)
         self.assertEqual(self.fake.files[key],8123)
         for k in keys_before:self.assertEqual(self.fake.get_json(k),old_records[k])
     def test_note_title_idempotency(self):

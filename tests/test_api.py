@@ -11,15 +11,19 @@ PASSWORD="personal-test-password-24"
 ENV={"APP_SECRET":"test-only-key-with-more-than-thirty-two-characters","SPACE_PASSWORD_HASH":password_hash(PASSWORD),"APP_ORIGIN":"http://testserver"}
 class FakeStore:
     def __init__(self):
-        self.rows={};self.files={};self.uploads={};self.count=0
+        self.rows={};self.files={};self.uploads={};self.count=0;self.versions={};self.serial=0
     def put_json(self,key,obj):
         import copy
-        self.rows[key]=(copy.deepcopy(obj),time.time())
+        self.rows[key]=(copy.deepcopy(obj),time.time());self.serial+=1;self.versions[key]=str(self.serial)
     def get_json(self,key):
         import copy
         return copy.deepcopy(self.rows[key][0]) if key in self.rows else None
+    def get_json_version(self,key):return self.get_json(key),self.versions.get(key)
+    def put_json_conditional(self,key,obj,etag):
+        if self.versions.get(key)!=etag:return False
+        self.put_json(key,obj);return True
     def keys(self,prefix,limit=1000):return [(k,t) for k,(_,t) in self.rows.items() if k.startswith(prefix)][:limit]
-    def delete(self,key):self.rows.pop(key,None);self.files.pop(key,None)
+    def delete(self,key):self.rows.pop(key,None);self.files.pop(key,None);self.versions.pop(key,None)
     def start(self,key,name):
         self.count+=1;uid=str(self.count);self.uploads[uid]={"key":key,"parts":[]};return uid
     def sign_part(self,key,uid,n):return f"https://test.r2.cloudflarestorage.com/{key}?partNumber={n}&uploadId={uid}"
@@ -39,7 +43,7 @@ class ApiTests(unittest.TestCase):
         self.h={"Origin":"http://testserver","X-Chati":"1"}
     def tearDown(self):self.mock.stop();self.env.stop()
     def login(self):
-        r=self.c.get("/api/session");self.assertEqual(r.status_code,200)
+        r=self.c.post("/api/login",json={"password":PASSWORD},headers=self.h);self.assertEqual(r.status_code,200)
         self.h["X-CSRF"]=r.json()["csrf"];return r
     def start(self,size=100*MIB,keep=True):
         return self.c.post("/api/uploads",json={"name":"ZURI.apk","size":size,"keep":keep,"text":"Hello"},headers=self.h).json()
@@ -50,8 +54,9 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.c.get("/").status_code,200)
         self.assertEqual(self.c.get("/assets/app.js").status_code,200)
         self.assertEqual(self.c.get("/api/inbox").status_code,401)
-        self.assertEqual(self.c.post("/api/login",json={"password":PASSWORD}).status_code,404)
-        session=self.login();self.assertEqual(session.json()["accessMode"],"public")
+        self.assertEqual(self.c.post("/api/login",json={"password":PASSWORD}).status_code,403)
+        self.assertFalse(self.c.get("/api/session").json()["signedIn"])
+        session=self.login();self.assertEqual(session.json()["accessMode"],"password")
         self.assertEqual(self.c.get("/api/session").json()["signedIn"],True)
         self.assertEqual(self.c.post("/api/note",json={"text":"hi"}).status_code,403)
         self.c.cookies.clear()
@@ -84,10 +89,10 @@ class ApiTests(unittest.TestCase):
         link=self.c.post("/api/share/"+rec["id"],headers=self.h).json()["url"]
         guest=TestClient(module.app)
         self.assertEqual(guest.get("/api/download/"+rec["id"]).status_code,401)
-        self.assertEqual(guest.get(link,follow_redirects=False).status_code,303)
+        self.assertIn("/?shared=",guest.get(link,follow_redirects=False).headers["location"])
         self.assertEqual(guest.get(link+"bad",follow_redirects=False).status_code,404)
         self.c.delete("/api/inbox/"+rec["id"],headers=self.h)
-        self.assertEqual(guest.get(link,follow_redirects=False).status_code,404)
+        self.assertEqual(self.c.get(link,follow_redirects=False).status_code,404)
     def test_cancel_invalid_and_limit(self):
         self.login()
         r=self.c.post("/api/uploads",json={"name":"x","size":6*1024**3},headers=self.h);self.assertEqual(r.status_code,400)
@@ -103,7 +108,7 @@ class ApiTests(unittest.TestCase):
         self.assertIsNone(first["expires"])
         self.assertEqual(self.c.post("/api/note",json=data,headers=self.h).json(),first)
         second=TestClient(module.app)
-        self.assertEqual(second.get("/api/session").status_code,200)
+        self.assertEqual(second.post("/api/login",json={"password":PASSWORD},headers=self.h).status_code,200)
         rows=second.get("/api/inbox").json()
         self.assertEqual(rows["items"],[first])
         self.assertEqual(rows["storedBytes"],len(data["text"].encode("utf-8")))

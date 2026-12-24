@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 from fastapi.testclient import TestClient
 import app as module
-from test_api import FakeStore, ENV
+from test_api import FakeStore, ENV,PASSWORD
 
 class UpgradeSafetyTests(unittest.TestCase):
     def setUp(self):
@@ -14,8 +14,8 @@ class UpgradeSafetyTests(unittest.TestCase):
         self.mock=patch.object(module,"store",lambda:self.fake)
         self.mock.start()
         self.c=TestClient(module.app)
-        s=self.c.get("/api/session")
-        self.h={"Origin":"http://testserver","X-CSRF":s.json()["csrf"]}
+        s=self.c.post("/api/login",json={"password":PASSWORD},headers={"Origin":"http://testserver","X-Chati":"1"})
+        self.h={"Origin":"http://testserver","X-Chati":"1","X-CSRF":s.json()["csrf"]}
         self.id="a"*32
         self.md="inbox/keep/"+self.id+".json"
         self.key="files/keep/"+self.id

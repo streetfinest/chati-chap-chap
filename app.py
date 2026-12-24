@@ -2,6 +2,8 @@ import os
 import time
 import logging
 import hashlib
+import hmac
+import re
 import secrets
 from pathlib import Path
 from functools import lru_cache
@@ -10,14 +12,20 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from storage import R2Store, valid_id, safe_name, part_size, expected_parts, validate_parts, new_id, DEFAULT_LIMIT
-from security import make_token, read_token
+from security import make_token, read_token, verify_password, password_hash
 
 ROOT=Path(__file__).resolve().parent
 app=FastAPI(title="Chati Chap Chap",docs_url=None,redoc_url=None,openapi_url=None)
 app.mount("/assets",StaticFiles(directory=ROOT/"web"),name="assets")
 log=logging.getLogger("chati")
-COOKIE="ccc_session"
+COOKIE="ccc_locked_session"
+LEGACY_COOKIE="ccc_session"
 DAY=86400
+IDLE_SECONDS=300
+MAX_SESSION_SECONDS=12*3600
+LOGIN_WINDOW=300
+SESSION_PREFIX="security/v1/sessions/"
+RATE_PREFIX="security/v1/rate/"
 
 @lru_cache(maxsize=1)
 def store():
@@ -29,28 +37,98 @@ def config():
         raise HTTPException(503,"Complete the server configuration. See README.")
     return secret
 
-def issue_session(request):
-    secret=config()
-    csrf=secrets.token_urlsafe(24)
-    token=make_token(secret,"session",{"csrf":csrf},time.time()+30*DAY)
-    res=JSONResponse({"signedIn":True,"csrf":csrf,"accessMode":"public","maxBytes":size_limit()})
-    res.set_cookie(COOKIE,token,max_age=30*DAY,httponly=True,secure=origin(request).startswith("https://"),samesite="strict",path="/")
-    return res
+@lru_cache(maxsize=1)
+def configured_password_hash(password, secret):
+    salt=hmac.new(secret.encode(),b"chati-password-v1",hashlib.sha256).digest()[:16]
+    return password_hash(password,salt)
+
+def password_config():
+    password=os.getenv("SPACE_PASSWORD")
+    if password is not None:
+        if not 12<=len(password)<=256:
+            raise HTTPException(503,"Workspace password configuration is invalid.")
+        return configured_password_hash(password,config())
+    value=os.getenv("SPACE_PASSWORD_HASH","").strip()
+    if not re.fullmatch(r"scrypt:[A-Za-z0-9_-]{22}:[A-Za-z0-9_-]{43}",value):
+        raise HTTPException(503,"Workspace password has not been configured. Contact the owner.")
+    return value
+
+def credential_version(secret):
+    return hmac.new(secret.encode(),password_config().encode(),hashlib.sha256).hexdigest()
 
 def origin(request):
     return os.getenv("APP_ORIGIN",str(request.base_url).rstrip("/")).rstrip("/")
 
-def session(request, required=True):
+def same_origin(request):
+    if request.headers.get("origin")!=origin(request) or request.headers.get("x-chati")!="1":
+        raise HTTPException(403,"Invalid request.")
+
+def session_key(sid):
+    return SESSION_PREFIX+sid+".json"
+
+def status_payload(data=None):
+    return {"signedIn":bool(data),"csrf":data["csrf"] if data else "",
+            "accessMode":"password","maxBytes":size_limit(),"idleSeconds":IDLE_SECONDS,
+            "expiresAt":data["exp"] if data else None}
+
+def cookie_response(request,data,expiry):
+    token=make_token(config(),"locked-session-v1",{"sid":data["sid"],"csrf":data["csrf"],"ver":data["ver"],"absolute":data["absolute"]},expiry)
+    res=JSONResponse(status_payload({**data,"exp":expiry}))
+    res.set_cookie(COOKIE,token,max_age=max(1,int(expiry-time.time())),httponly=True,
+        secure=origin(request).startswith("https://"),samesite="strict",path="/")
+    res.delete_cookie(LEGACY_COOKIE,path="/",secure=origin(request).startswith("https://"),httponly=True,samesite="strict")
+    return res
+
+def issue_session(request):
     secret=config()
-    data=read_token(secret,request.cookies.get(COOKIE),"session")
-    if not data and required: raise HTTPException(401,"Open the workspace again.")
+    now=int(time.time())
+    data={"sid":secrets.token_hex(32),"csrf":secrets.token_urlsafe(24),"ver":credential_version(secret),"absolute":now+MAX_SESSION_SECONDS}
+    store().put_json(session_key(data["sid"]),{"ver":data["ver"],"absolute":data["absolute"]})
+    return cookie_response(request,data,min(now+IDLE_SECONDS,data["absolute"]))
+
+def session(request,required=True):
+    secret=config()
+    current=credential_version(secret)
+    data=read_token(secret,request.cookies.get(COOKIE),"locked-session-v1")
+    if data:
+        sid=data.get("sid","")
+        if not re.fullmatch(r"[a-f0-9]{64}",sid) or not hmac.compare_digest(str(data.get("ver","")),current) or data.get("absolute",0)<=time.time():
+            data=None
+        else:
+            record=store().get_json(session_key(sid))
+            if not record or record.get("ver")!=current or record.get("absolute")!=data["absolute"]:
+                data=None
+    if not data and required:
+        raise HTTPException(401,"Workspace locked. Enter your password.")
     return data
 
 def auth(request):
     data=session(request)
-    if request.method not in ("GET","HEAD") and (request.headers.get("origin")!=origin(request) or request.headers.get("x-csrf")!=data["csrf"]):
-        raise HTTPException(403,"Invalid request.")
+    if request.method not in ("GET","HEAD"):
+        same_origin(request)
+        if not hmac.compare_digest(request.headers.get("x-csrf",""),data["csrf"]):
+            raise HTTPException(403,"Invalid request.")
     return data
+
+def rate_slot(key,limit):
+    backend=store()
+    window=int(time.time()//LOGIN_WINDOW)
+    for _ in range(12):
+        prev,etag=backend.get_json_version(key)
+        count=prev.get("count",0) if prev and prev.get("window")==window else 0
+        if count>=limit:
+            raise HTTPException(429,"Too many password attempts. Wait five minutes and try again.",headers={"Retry-After":str(LOGIN_WINDOW)})
+        if backend.put_json_conditional(key,{"window":window,"count":count+1},etag):
+            return
+    raise HTTPException(503,"Workspace busy. Try again shortly.")
+
+def throttle_login(request):
+    # Vercel supplies the forwarded IP; never use an untrusted client override locally.
+    ip=(request.headers.get("x-vercel-forwarded-for") if os.getenv("VERCEL") else None) or (request.client.host if request.client else "unknown")
+    ip=ip.split(",")[0].strip()[:100]
+    key=hmac.new(config().encode(),ip.encode(),hashlib.sha256).hexdigest()
+    rate_slot(RATE_PREFIX+"global.json",60)
+    rate_slot(RATE_PREFIX+key+".json",8)
 
 def error(msg,code=400):
     raise HTTPException(code,msg)
@@ -127,10 +205,37 @@ def service_worker():
 
 @app.get("/api/session")
 def get_session(request:Request):
+    return status_payload(session(request,False))
+
+@app.post("/api/login")
+def login(body:dict,request:Request):
+    same_origin(request)
+    hashed=password_config()
+    password=body.get("password")
+    if not isinstance(password,str) or not 1<=len(password)<=256:
+        raise HTTPException(400,"Enter the workspace password.")
+    throttle_login(request)
+    if not verify_password(password,hashed):
+        raise HTTPException(401,"Incorrect password.")
+    return issue_session(request)
+
+@app.post("/api/session/activity")
+def activity(request:Request):
+    data=auth(request)
+    return cookie_response(request,data,min(int(time.time())+IDLE_SECONDS,data["absolute"]))
+
+@app.post("/api/logout")
+def logout(request:Request):
+    same_origin(request)
     data=session(request,False)
-    if not data:
-        return issue_session(request)
-    return {"signedIn":True,"csrf":data["csrf"],"maxBytes":size_limit(),"accessMode":"public"}
+    if data:
+        if not hmac.compare_digest(request.headers.get("x-csrf",""),data["csrf"]):
+            raise HTTPException(403,"Invalid request.")
+        store().delete(session_key(data["sid"]))
+    res=JSONResponse(status_payload())
+    for cookie in (COOKIE,LEGACY_COOKIE):
+        res.delete_cookie(cookie,path="/",secure=origin(request).startswith("https://"),httponly=True,samesite="strict")
+    return res
 
 @app.get("/api/inbox")
 def inbox(request:Request,version:str=""):
@@ -240,7 +345,7 @@ def cancel(item_id:str,request:Request):
 def download(item_id:str,request:Request):
     auth(request);item=get_item(item_id)
     if not item.get("key"):error("This is a text message.",404)
-    return RedirectResponse(store().sign_get(item["key"],900),status_code=303)
+    return RedirectResponse(store().sign_get(item["key"],120),status_code=303)
 
 @app.post("/api/share/{item_id}")
 def share(item_id:str,request:Request):
@@ -252,10 +357,12 @@ def share(item_id:str,request:Request):
     return {"url":origin(request)+"/share/"+token,"expires":expiration}
 
 @app.get("/share/{token}")
-def shared_file(token:str):
+def shared_file(token:str,request:Request):
     secret=config()
     grant=read_token(secret,token,"share")
     if not grant:error("Share link expired or invalid.",404)
+    if not session(request,False):
+        return RedirectResponse(origin(request)+"/?shared="+token,status_code=303)
     item=get_item(grant["id"])
     if not item.get("key"):error("File unavailable.",404)
     return RedirectResponse(store().sign_get(item["key"],min(120,max(1,int(grant["exp"]-time.time())))),status_code=303)

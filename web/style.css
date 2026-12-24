@@ -206,3 +206,15 @@ html,body{margin:0;background:#0c252a;min-height:100%;color-scheme:dark}body{fon
 #chati-ocean-text-refined .ccp-theme .ccp-file-type.image{background:var(--icon-bg);color:var(--icon-ink)}
 #chati-ocean-text-refined .ccp-theme .ccp-file-type{font-size:10px;overflow:hidden}
 #chati-ocean-text-refined .ccp-theme .ccp-queue-item .ccp-file-name{min-width:0;flex:1}
+
+#chati-ocean-text-refined .ccp-theme .ccp-header-actions{display:flex;align-items:center;gap:7px;flex-shrink:0}
+#chati-ocean-text-refined .ccp-theme .ccp-window[data-page=welcome] .ccp-header-actions{display:none}
+#chati-ocean-text-refined .ccp-theme .ccp-lock-btn{display:grid;place-items:center;width:42px;height:42px;flex-shrink:0;border:1px solid var(--line);border-radius:11px;background:var(--white);color:var(--deep);cursor:pointer}
+#chati-ocean-text-refined .ccp-theme .ccp-lock-btn[hidden]{display:none}
+#chati-ocean-text-refined .ccp-theme .ccp-lock-btn svg{width:19px;height:19px}
+#chati-ocean-text-refined .ccp-theme .ccp-lock-dialog form{display:grid;gap:10px;margin-top:12px}
+#chati-ocean-text-refined .ccp-theme .ccp-lock-dialog label{font-size:12px;font-weight:700;color:var(--deep)}
+#chati-ocean-text-refined .ccp-theme .ccp-lock-dialog input{width:100%;min-width:0;font:inherit}
+#chati-ocean-text-refined .ccp-theme .ccp-lock-error{color:#b63839;min-height:18px;font-size:13px;margin:0}
+#chati-ocean-text-refined .ccp-theme .ccp-lock-dialog .ccp-dialog-buttons{margin:0}
+@media(max-width:520px){#chati-ocean-text-refined .ccp-theme .ccp-header-actions{gap:5px}#chati-ocean-text-refined .ccp-theme .ccp-lock-btn{width:37px;height:37px}}

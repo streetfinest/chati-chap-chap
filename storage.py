@@ -81,6 +81,30 @@ class R2Store:
             raise ValueError("Invalid metadata object")
         return json.loads(raw)
 
+    def get_json_version(self, key):
+        try:
+            obj=self.client.get_object(Bucket=self.bucket, Key=key)
+        except self.client_error as e:
+            if self.missing(e): return None, None
+            raise
+        with obj["Body"] as stream:
+            raw=stream.read(256*1024+1)
+        if len(raw)>256*1024:
+            raise ValueError("Invalid security object")
+        return json.loads(raw),obj["ETag"]
+
+    def put_json_conditional(self,key,obj,etag):
+        try:
+            self.client.put_object(Bucket=self.bucket,Key=key,
+                Body=json.dumps(obj,separators=(",",":")).encode(),
+                ContentType="application/json",CacheControl="no-store",
+                **({"IfMatch":etag} if etag else {"IfNoneMatch":"*"}))
+            return True
+        except self.client_error as e:
+            if str(e.response.get("Error",{}).get("Code","")) in ("PreconditionFailed","412","ConditionalRequestConflict","409"):
+                return False
+            raise
+
     def keys(self, prefix, limit=1000):
         result = []
         paginator=self.client.get_paginator("list_objects_v2")
