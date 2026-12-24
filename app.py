@@ -26,6 +26,9 @@ MAX_SESSION_SECONDS=12*3600
 LOGIN_WINDOW=900
 SESSION_PREFIX="security/v1/sessions/"
 RATE_PREFIX="security/v1/pin-rate/"
+PIN_CONFIG_KEY="security/v1/pin-config.json"
+PIN_SETUP_HASH="76b8cc7dc539435108e4c3f6f48cc3efa803aaaba44adbe34231fbb467907103"
+PIN_SETUP_EXPIRES=1798199682
 
 @lru_cache(maxsize=1)
 def store():
@@ -44,9 +47,13 @@ def configured_password_hash(password, secret):
 
 def password_config():
     pin=os.getenv("SPACE_PASSWORD","").strip()
-    if not re.fullmatch(r"[0-9]{6}",pin):
-        raise HTTPException(503,"Workspace PIN must be configured as exactly six digits.")
-    return configured_password_hash(pin,config())
+    if re.fullmatch(r"[0-9]{6}",pin):
+        return configured_password_hash(pin,config())
+    saved=store().get_json(PIN_CONFIG_KEY)
+    encoded=saved.get("hash","") if isinstance(saved,dict) else ""
+    if re.fullmatch(r"scrypt:[A-Za-z0-9_-]{22}:[A-Za-z0-9_-]{43}",encoded):
+        return encoded
+    raise HTTPException(503,"Workspace PIN has not been configured. Contact the owner.")
 
 def credential_version(secret):
     return hmac.new(secret.encode(),password_config().encode(),hashlib.sha256).hexdigest()
@@ -201,6 +208,21 @@ def service_worker():
 @app.get("/api/session")
 def get_session(request:Request):
     return status_payload(session(request,False))
+
+@app.post("/api/pin/setup")
+def setup_pin(body:dict,request:Request):
+    same_origin(request)
+    supplied=body.get("token")
+    if time.time()>=PIN_SETUP_EXPIRES or not isinstance(supplied,str) or len(supplied)!=43 or not hmac.compare_digest(hashlib.sha256(supplied.encode()).hexdigest(),PIN_SETUP_HASH):
+        raise HTTPException(403,"This setup link is invalid or expired.")
+    pin=body.get("pin")
+    if not isinstance(pin,str) or not re.fullmatch(r"[0-9]{6}",pin):
+        raise HTTPException(400,"Enter exactly six digits.")
+    if re.fullmatch(r"[0-9]{6}",os.getenv("SPACE_PASSWORD","").strip()) or store().get_json(PIN_CONFIG_KEY) is not None:
+        raise HTTPException(409,"PIN is already configured. Use the unlock screen.")
+    if not store().put_json_conditional(PIN_CONFIG_KEY,{"hash":password_hash(pin)},None):
+        raise HTTPException(409,"PIN is already configured. Use the unlock screen.")
+    return issue_session(request)
 
 @app.post("/api/login")
 def login(body:dict,request:Request):

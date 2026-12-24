@@ -84,3 +84,26 @@ class LockTests(unittest.TestCase):
                 self.assertEqual(r.status_code,401)
             r=self.pc.post("/api/login",json={"password":PASSWORD},headers={**HEADERS,"x-vercel-forwarded-for":"192.0.2.99"})
             self.assertEqual(r.status_code,429)
+
+    def test_single_use_setup_and_persistence(self):
+        import hashlib
+        token="T"*43
+        with patch.dict(os.environ,{"SPACE_PASSWORD":"short"}),patch.object(module,"PIN_SETUP_HASH",hashlib.sha256(token.encode()).hexdigest()),patch.object(module,"PIN_SETUP_EXPIRES",time.time()+600):
+            self.assertEqual(self.pc.get("/api/inbox").status_code,503)
+            self.assertEqual(self.pc.post("/api/pin/setup",json={"token":"X"*43,"pin":"748291"},headers=HEADERS).status_code,403)
+            self.assertEqual(self.pc.post("/api/pin/setup",json={"token":token,"pin":"bad"},headers=HEADERS).status_code,400)
+            self.assertEqual(self.pc.post("/api/pin/setup",json={"token":token,"pin":"748291"},headers=HEADERS).status_code,200)
+            record=self.store.get_json(module.PIN_CONFIG_KEY)
+            self.assertTrue(record["hash"].startswith("scrypt:"))
+            self.assertNotIn("748291",str(record))
+            self.assertEqual(self.pc.get("/api/inbox").status_code,200)
+            self.assertEqual(self.pc.post("/api/pin/setup",json={"token":token,"pin":"751293"},headers=HEADERS).status_code,409)
+            other=TestClient(module.app);self.login(other,password="748291")
+            self.assertEqual(other.get("/api/inbox").status_code,200)
+
+    def test_expired_setup_link(self):
+        import hashlib
+        token="T"*43
+        with patch.dict(os.environ,{"SPACE_PASSWORD":""}),patch.object(module,"PIN_SETUP_HASH",hashlib.sha256(token.encode()).hexdigest()),patch.object(module,"PIN_SETUP_EXPIRES",time.time()-1):
+            self.assertEqual(self.pc.post("/api/pin/setup",json={"token":token,"pin":"748291"},headers=HEADERS).status_code,403)
+            self.assertIsNone(self.store.get_json(module.PIN_CONFIG_KEY))

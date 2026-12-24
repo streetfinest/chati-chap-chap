@@ -57,6 +57,18 @@ function repaintData(){if(transitioning){needsRefresh=true;return}if(!overlay.hi
 function passwordDialog(message=''){
   closeModal();locked=true;overlay.innerHTML='<section class="ccp-dialog ccp-lock-dialog" role="dialog" aria-modal="true" aria-label="Unlock workspace"><div class="ccp-dialog-head"><h2>Unlock workspace</h2></div><p>Enter your six-digit PIN to access your files and text.</p><form data-unlock-form><label for="ccc-password">PIN</label><input id="ccc-password" name="password" type="password" autocomplete="current-password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" required placeholder="Enter six-digit PIN"><p class="ccp-lock-error" role="alert">'+safe(message)+'</p><div class="ccp-dialog-buttons"><button class="ccp-cta" type="submit">Unlock workspace '+icon('arrow-right')+'</button><button type="button" class="ccp-secondary" data-action="cancel-unlock">Cancel</button></div></form></section>';overlay.hidden=false;stage.inert=true;root.querySelector('.ccp-header').inert=true;overlay.querySelector('input')?.focus();
 }
+let setupToken='';
+function setupDialog(){
+  closeModal();locked=true;overlay.innerHTML='<section class="ccp-dialog ccp-lock-dialog" role="dialog" aria-modal="true" aria-label="Set workspace PIN"><div class="ccp-dialog-head"><h2>Set workspace PIN</h2></div><p>Choose six digits to protect your files and text.</p><form data-setup-form><label for="ccc-new-pin">New PIN</label><input id="ccc-new-pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="new-password" required placeholder="Enter six digits"><label for="ccc-confirm-pin">Confirm PIN</label><input id="ccc-confirm-pin" name="confirm" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="new-password" required placeholder="Repeat PIN"><p class="ccp-lock-error" role="alert"></p><div class="ccp-dialog-buttons"><button class="ccp-cta" type="submit">Save PIN and unlock '+icon('arrow-right')+'</button></div></form></section>';overlay.hidden=false;stage.inert=true;root.querySelector('.ccp-header').inert=true;overlay.querySelector('input')?.focus();
+}
+async function enrollPin(form){
+  if(unlocking||!setupToken)return;const field=form.querySelector('[name="pin"]'),confirm=form.querySelector('[name="confirm"]'),error=form.querySelector('.ccp-lock-error'),button=form.querySelector('[type="submit"]');
+  if(!/^[0-9]{6}$/.test(field.value)||field.value!==confirm.value){error.textContent='Enter matching six-digit PINs.';return}
+  unlocking=true;button.disabled=true;error.textContent='';
+  try{const data=await request('/api/pin/setup',{method:'POST',body:{token:setupToken,pin:field.value}});if(!data.signedIn)throw Error('Unable to unlock workspace.');setupToken='';setSignedIn(data);closeModal();if(!await syncData(true)){lockWorkspace(true);return}go('library')}
+  catch(e){if(e.code===409){setupToken='';passwordDialog('PIN already configured. Enter your PIN.')}else error.textContent=e.message}
+  finally{field.value='';confirm.value='';button.disabled=false;unlocking=false}
+}
 function setSignedIn(data){
   signedIn=true;locked=false;csrf=data.csrf;maxBytes=data.maxBytes||0;idleMs=(data.idleSeconds||300)*1000;lastActivity=lastRenew=Date.now();serverExpiry=(data.expiresAt||0)*1000||lastActivity+idleMs;stage.inert=false;root.querySelector('.ccp-header').inert=false;
 }
@@ -219,11 +231,12 @@ root.addEventListener('input',e=>{if(e.target.matches('[data-note-heading]'))upd
 root.addEventListener('change',e=>{if(e.target.matches('[data-sort]')){sort=e.target.value;filePage=0;drawFiles()}});
 root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!overlay.hidden&&!locked)closeModal();if(page==='text'&&(e.ctrlKey||e.metaKey)&&e.key==='Enter'&&e.target.matches('[data-note-editor],[data-note-heading]')){e.preventDefault();saveText(cur()?.querySelector('[data-action=note-save]'))}});
 overlay.addEventListener('click',e=>{if(e.target===overlay&&!locked)closeModal()});
-root.addEventListener('submit',e=>{const form=e.target.closest('[data-unlock-form]');if(form){e.preventDefault();void unlock(form)}});
+root.addEventListener('submit',e=>{const setup=e.target.closest('[data-setup-form]');if(setup){e.preventDefault();void enrollPin(setup);return}const form=e.target.closest('[data-unlock-form]');if(form){e.preventDefault();void unlock(form)}});
 if(typeof document.addEventListener==='function'){for(const event of ['pointerdown','keydown','touchstart','scroll'])document.addEventListener(event,e=>{if(e.isTrusted)void activity()},{passive:true,capture:true});document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkIdle()});}
 if(typeof window!=='undefined')window.addEventListener('pageshow',e=>{if(e.persisted&&signedIn)lockWorkspace(true)});
 if(channel)channel.onmessage=()=>{if(signedIn)lockWorkspace(false,false)};
 setInterval(checkIdle,1000);
 new ResizeObserver(syncIndicators).observe(win);
 refresh();opening();setInterval(()=>{if(signedIn&&!mutating)syncData()},12000);
+if(typeof location!=='undefined'){const candidate=new URLSearchParams(location.hash.slice(1)).get('setup');if(candidate&&/^[A-Za-z0-9_-]{43}$/.test(candidate)){setupToken=candidate;history.replaceState(null,'','/');setupDialog()}}
 })();
