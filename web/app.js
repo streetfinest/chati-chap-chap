@@ -3,6 +3,7 @@ import {duration} from './model.js';
 import {normalizeItem,collectionFor} from './live-model.js';
 import {uploadFile,abortPending} from './uploader.js';
 import {glyph} from './crystal-icons.js';
+import {startIntro} from './intro.js';
 
 (function(){
 const root=document.querySelector('#chati-ocean-text-refined .ccp-theme');if(!root)return;
@@ -254,5 +255,5 @@ if(channel)channel.onmessage=()=>{if(signedIn)lockWorkspace(false,false)};
 setInterval(checkLease,1000);setInterval(()=>{void heartbeat()},60000);
 new ResizeObserver(syncIndicators).observe(win);
 refresh();opening();setInterval(()=>{if(signedIn&&!mutating)syncData()},12000);
-if(typeof location!=='undefined'){startupLogout=revokePreviousSession();const candidate=new URLSearchParams(location.hash.slice(1)).get('setup');if(candidate&&/^[A-Za-z0-9_-]{43}$/.test(candidate)){setupToken=candidate;history.replaceState(null,'','/');setupDialog()}else passwordDialog()}
+if(typeof location!=='undefined'){startupLogout=revokePreviousSession();const candidate=new URLSearchParams(location.hash.slice(1)).get('setup');if(candidate&&/^[A-Za-z0-9_-]{43}$/.test(candidate)){setupToken=candidate;history.replaceState(null,'','/');setupDialog()}else{passwordDialog();startIntro(root,overlay,icon,{reduced:reduce.matches})}}
 })();

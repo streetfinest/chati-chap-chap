@@ -68,5 +68,5 @@ class UpgradeSafetyTests(unittest.TestCase):
         self.assertIn("chati-ocean-text-refined",r.text)
         self.assertNotIn("Replay opening",r.text)
         self.assertIn("script-src 'self'",r.headers["Content-Security-Policy"])
-        for page in ["app.js","style.css","fonts/manrope-700.woff","dm-sans-400.woff","coast-island.webp","crystal-icons.js","live-model.js"]:
+        for page in ["app.js","intro.js","style.css","fonts/manrope-700.woff","dm-sans-400.woff","coast-island.webp","crystal-icons.js","live-model.js"]:
             self.assertEqual(self.c.get("/assets/"+page).status_code,200)

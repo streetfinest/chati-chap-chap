@@ -218,3 +218,34 @@ html,body{margin:0;background:#0c252a;min-height:100%;color-scheme:dark}body{fon
 #chati-ocean-text-refined .ccp-theme .ccp-lock-error{color:#b63839;min-height:18px;font-size:13px;margin:0}
 #chati-ocean-text-refined .ccp-theme .ccp-lock-dialog .ccp-dialog-buttons{margin:0}
 @media(max-width:520px){#chati-ocean-text-refined .ccp-theme .ccp-header-actions{gap:5px}#chati-ocean-text-refined .ccp-theme .ccp-lock-btn{width:37px;height:37px}}
+
+#chati-ocean-text-refined .ccp-theme .ccp-splash{position:fixed;inset:0;z-index:12000;display:grid;place-items:center;overflow:hidden;isolation:isolate;background:radial-gradient(ellipse at 26% 23%,#26595b 0%,transparent 45%),radial-gradient(ellipse at 78% 72%,#285249 0%,transparent 38%),linear-gradient(150deg,#0c252a,#122f34 55%,#103e3e);color:#fffefa;animation:cccSplashOut .58s cubic-bezier(.25,.7,.15,1) 2.42s both;will-change:opacity,transform}
+#chati-ocean-text-refined .ccp-theme .ccp-splash-scene{position:relative;width:min(90vw,430px);height:310px;isolation:isolate}
+#chati-ocean-text-refined .ccp-theme .ccp-splash-aura{position:absolute;inset:12% 3% 16%;border-radius:50%;background:radial-gradient(ellipse,#abe4d626 0%,#75c7c70b 48%,transparent 72%);animation:cccAura 2.15s ease-out both}
+#chati-ocean-text-refined .ccp-theme .ccp-splash-orbit{position:absolute;left:50%;top:43%;width:74%;height:42%;border:1px solid #bfe0d233;border-radius:50%;transform:translate(-50%,-50%) rotate(-19deg);animation:cccOrbit 1.7s cubic-bezier(.15,.75,.25,1) both}
+#chati-ocean-text-refined .ccp-theme .ccp-splash-tile,#chati-ocean-text-refined .ccp-theme .ccp-splash-mark{position:absolute;left:50%;top:43%;display:grid;place-items:center;width:80px;height:80px;border-radius:25px;transform:translate(-50%,-50%);box-shadow:0 17px 36px #051c2080,inset 0 1px 0 #ffffff8c;will-change:transform,opacity}
+#chati-ocean-text-refined .ccp-theme .ccp-splash-tile svg{width:35px;height:35px;stroke-width:1.8}
+#chati-ocean-text-refined .ccp-theme .ccp-splash-file{background:linear-gradient(145deg,#ffd8bd,#ff986f 80%);color:#5f352e;animation:cccFolderFlight 1.42s cubic-bezier(.2,.75,.23,1) both}
+#chati-ocean-text-refined .ccp-theme .ccp-splash-text{background:linear-gradient(145deg,#ddf4ef,#8bd5d1 80%);color:#225050;animation:cccNoteFlight 1.42s cubic-bezier(.2,.75,.23,1) both}
+#chati-ocean-text-refined .ccp-theme .ccp-splash-mark{z-index:2;width:98px;height:98px;border-radius:31px;background:linear-gradient(145deg,#427f7c,#164846 70%);border:1px solid #c9e9da64;color:#fffefa;box-shadow:0 20px 50px #061a1ebb,inset 0 1px 0 #e5f7ec66;animation:cccMarkPop .76s cubic-bezier(.18,1.2,.32,1) 1.05s both}
+#chati-ocean-text-refined .ccp-theme .ccp-splash-mark svg{width:53px;height:53px;transform:rotate(-23deg);stroke-width:2.2}
+#chati-ocean-text-refined .ccp-theme .ccp-splash-mark b{position:absolute;right:-5px;top:-6px;width:21px;height:21px;border-radius:50%;border:3px solid #163c3c;background:#ff9874;box-shadow:0 0 20px #ff98744d;animation:cccDotPop .64s cubic-bezier(.1,1.4,.35,1) 1.56s both}
+#chati-ocean-text-refined .ccp-theme .ccp-splash-word{position:absolute;top:65%;left:50%;transform:translateX(-50%);white-space:nowrap;font-family:Manrope,'DM Sans',sans-serif;font-size:clamp(30px,8vw,47px);font-weight:800;letter-spacing:-.085em;line-height:1.2;animation:cccWordReveal .75s cubic-bezier(.19,1,.22,1) 1.45s both}
+#chati-ocean-text-refined .ccp-theme .ccp-splash-word span{font-weight:600;color:#d9efeb}
+#chati-ocean-text-refined .ccp-theme .ccp-splash-word b{font-weight:800;color:#ff9874}
+#chati-ocean-text-refined .ccp-theme .ccp-splash-spark{position:absolute;left:50%;top:43%;width:8px;height:8px;z-index:3;border-radius:50%;background:#f9e6b5;box-shadow:0 0 14px #ffdda76e;animation:cccSpark .94s cubic-bezier(.17,.85,.35,1) 1.16s both}
+#chati-ocean-text-refined .ccp-theme .spark-a{--sx:-105px;--sy:-78px}
+#chati-ocean-text-refined .ccp-theme .spark-b{--sx:107px;--sy:-45px;width:6px;height:6px;background:#a3ece3}
+#chati-ocean-text-refined .ccp-theme .spark-c{--sx:-91px;--sy:66px;width:5px;height:5px;background:#ffaf94}
+#chati-ocean-text-refined .ccp-theme .ccp-splash-skip{position:absolute;right:max(20px,env(safe-area-inset-right));bottom:max(24px,env(safe-area-inset-bottom));padding:10px 15px;font-size:13px;font-weight:700;color:#d6ebe5;border:1px solid #bad9ce42;border-radius:100px;background:#123337b3}
+@keyframes cccFolderFlight{0%{opacity:0;transform:translate(-50%,-50%) translate(-154px,82px) rotate(-28deg) scale(.55)}28%{opacity:1;transform:translate(-50%,-50%) translate(-95px,-34px) rotate(-12deg) scale(1.04)}65%{opacity:1;transform:translate(-50%,-50%) translate(-57px,-14px) rotate(-13deg) scale(1)}100%{opacity:0;transform:translate(-50%,-50%) translate(-11px,0) rotate(-6deg) scale(.4)}}
+@keyframes cccNoteFlight{0%{opacity:0;transform:translate(-50%,-50%) translate(155px,-92px) rotate(29deg) scale(.55)}28%{opacity:1;transform:translate(-50%,-50%) translate(93px,29px) rotate(12deg) scale(1.04)}65%{opacity:1;transform:translate(-50%,-50%) translate(55px,12px) rotate(12deg) scale(1)}100%{opacity:0;transform:translate(-50%,-50%) translate(11px,0) rotate(5deg) scale(.4)}}
+@keyframes cccMarkPop{0%{opacity:0;transform:translate(-50%,-50%) rotate(-14deg) scale(.36)}45%{opacity:1;transform:translate(-50%,-50%) rotate(-7deg) scale(1.11)}73%{opacity:1;transform:translate(-50%,-50%) rotate(-6deg) scale(.97)}100%{opacity:1;transform:translate(-50%,-50%) rotate(-6deg) scale(1)}}
+@keyframes cccDotPop{0%{transform:scale(0)}65%{transform:scale(1.26)}100%{transform:scale(1)}}
+@keyframes cccWordReveal{0%{opacity:0;transform:translate(-50%,21px);clip-path:inset(0 0 100% 0)}100%{opacity:1;transform:translate(-50%,0);clip-path:inset(0)}}
+@keyframes cccOrbit{0%{opacity:0;transform:translate(-50%,-50%) rotate(-34deg) scale(.45)}45%{opacity:.85}100%{opacity:0;transform:translate(-50%,-50%) rotate(1deg) scale(1.06)}}
+@keyframes cccSpark{0%{opacity:0;transform:scale(0)}30%{opacity:1;transform:translate(var(--sx),var(--sy)) scale(1)}100%{opacity:0;transform:translate(calc(var(--sx)*1.22),calc(var(--sy)*1.22)) scale(.2)}}
+@keyframes cccAura{0%{opacity:0;transform:scale(.6)}58%{opacity:1;transform:scale(1.04)}100%{opacity:.85;transform:scale(1)}}
+@keyframes cccSplashOut{0%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.025)}}
+@media(max-width:430px){#chati-ocean-text-refined .ccp-theme .ccp-splash-scene{height:278px}#chati-ocean-text-refined .ccp-theme .ccp-splash-tile{width:66px;height:66px;border-radius:21px}#chati-ocean-text-refined .ccp-theme .ccp-splash-tile svg{width:29px;height:29px}#chati-ocean-text-refined .ccp-theme .ccp-splash-mark{width:86px;height:86px;border-radius:27px}#chati-ocean-text-refined .ccp-theme .ccp-splash-mark svg{width:46px;height:46px}}
+@media(prefers-reduced-motion:reduce){#chati-ocean-text-refined .ccp-theme .ccp-splash{display:none!important}}
