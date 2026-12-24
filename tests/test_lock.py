@@ -32,7 +32,7 @@ class LockTests(unittest.TestCase):
         for method,path in [("GET","/api/inbox"),("POST","/api/note"),("GET","/api/download/"+"a"*32),("POST","/api/uploads"),("PATCH","/api/inbox/"+"a"*32),("POST","/api/share/"+"a"*32),("GET","/api/uploads/"+"a"*32)]:
             r=self.pc.request(method,path,headers=HEADERS,json={} if method!="GET" else None)
             self.assertEqual(r.status_code,401,path)
-    def test_inactivity_passive_reads_and_renewal(self):
+    def test_session_lease_passive_reads_and_renewal(self):
         h=self.login()
         t=time.time()
         with patch.object(module.time,"time",return_value=t+100):
@@ -107,3 +107,19 @@ class LockTests(unittest.TestCase):
         with patch.dict(os.environ,{"SPACE_PASSWORD":""}),patch.object(module,"PIN_SETUP_HASH",hashlib.sha256(token.encode()).hexdigest()),patch.object(module,"PIN_SETUP_EXPIRES",time.time()-1):
             self.assertEqual(self.pc.post("/api/pin/setup",json={"token":token,"pin":"748291"},headers=HEADERS).status_code,403)
             self.assertIsNone(self.store.get_json(module.PIN_CONFIG_KEY))
+
+    def test_correct_pin_can_be_reentered_repeatedly_without_throttle(self):
+        with patch.object(module.time,"time",return_value=1800000010):
+            for i in range(12):
+                headers=self.login()
+                self.assertEqual(self.pc.post("/api/logout",headers=headers).status_code,200)
+            for i in range(5):
+                self.assertEqual(self.pc.post("/api/login",json={"password":"999917"},headers=HEADERS).status_code,401)
+            self.assertEqual(self.pc.post("/api/login",json={"password":PASSWORD},headers=HEADERS).status_code,429)
+
+    def test_logout_revokes_without_overwriting_newer_cookie(self):
+        headers=self.login()
+        response=self.pc.post("/api/logout",headers=headers)
+        self.assertEqual(response.status_code,200)
+        self.assertNotIn("set-cookie",response.headers)
+        self.assertFalse(self.pc.get("/api/session").json()["signedIn"])

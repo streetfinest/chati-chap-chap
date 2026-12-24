@@ -18,7 +18,7 @@ let files=[],notes=[],page='welcome',category='Documents',searchTerm='',fileQuer
 let textEditId='new',textMobileView='list',textQuery='',textFilter='all',notePage=0;const drafts=new Map(),headingDrafts=new Map();
 let transitioning=false,needsRefresh=false,pending=null,toastTimer,dialogId=null,renaming=false,queued=[],transfer=null,timer=null,next=1;
 let csrf='',signedIn=false,maxBytes=0,version='',sessionOpening=null,refreshing=null,mutating=false,lastFull=0,saveId=null,saveSignature='';
-let securityEpoch=0,locked=false,unlocking=false,lastActivity=0,lastRenew=0,serverExpiry=0,idleMs=300000,renewing=false,loginTarget='library',logoutPromise=null;
+let securityEpoch=0,locked=false,unlocking=false,leaveGeneration=0,serverExpiry=0,lastRenew=0,leaseMs=300000,renewPromise=null,loginTarget='library',logoutPromise=null,startupLogout=null;
 const channel=typeof BroadcastChannel!=='undefined'?new BroadcastChannel('ccc-lock-v1'):null;
 const fmt=n=>formatBytes(Math.max(0,Math.round(n||0)));
 const decorate=raw=>{const f=normalizeItem(raw);return {...f,heading:f.title,type:((f.originalName.match(/\.([a-z0-9]{1,7})$/i)||[])[1]||'FILE').toUpperCase()}};
@@ -31,7 +31,7 @@ const decorate=raw=>{const f=normalizeItem(raw);return {...f,heading:f.title,typ
  }
  async function session(){
   if(sessionOpening)return sessionOpening;
-  sessionOpening=(async()=>{const s=await request('/api/session');if(s.signedIn&&signedIn){csrf=s.csrf||'';maxBytes=s.maxBytes||0;serverExpiry=(s.expiresAt||0)*1000||Date.now()+idleMs;}else if(signedIn&&!s.signedIn)lockWorkspace(false);return s})();
+  sessionOpening=(async()=>{const s=await request('/api/session');if(s.signedIn&&signedIn){csrf=s.csrf||'';maxBytes=s.maxBytes||0;serverExpiry=(s.expiresAt||0)*1000||Date.now()+leaseMs;}else if(signedIn&&!s.signedIn)lockWorkspace(false);return s})();
   try{return await sessionOpening}finally{sessionOpening=null}
  }
  async function api(path,options={}){
@@ -64,17 +64,17 @@ function setupDialog(){
 async function enrollPin(form){
   if(unlocking||!setupToken)return;const field=form.querySelector('[name="pin"]'),confirm=form.querySelector('[name="confirm"]'),error=form.querySelector('.ccp-lock-error'),button=form.querySelector('[type="submit"]');
   if(!/^[0-9]{6}$/.test(field.value)||field.value!==confirm.value){error.textContent='Enter matching six-digit PINs.';return}
-  unlocking=true;button.disabled=true;error.textContent='';
-  try{const data=await request('/api/pin/setup',{method:'POST',body:{token:setupToken,pin:field.value}});if(!data.signedIn)throw Error('Unable to unlock workspace.');setupToken='';setSignedIn(data);closeModal();if(!await syncData(true)){lockWorkspace(true);return}go('library')}
+  unlocking=true;const generation=leaveGeneration;button.disabled=true;error.textContent='';
+  try{if(startupLogout)await startupLogout;if(generation!==leaveGeneration)return;const data=await request('/api/pin/setup',{method:'POST',body:{token:setupToken,pin:field.value}});if(!data.signedIn)throw Error('Unable to unlock workspace.');setupToken='';setSignedIn(data);if(generation!==leaveGeneration||document.hidden){lockWorkspace(true);return}closeModal();if(!await syncData(true)){lockWorkspace(true);return}go('library')}
   catch(e){if(e.code===409){setupToken='';passwordDialog('PIN already configured. Enter your PIN.')}else error.textContent=e.message}
   finally{field.value='';confirm.value='';button.disabled=false;unlocking=false}
 }
 function setSignedIn(data){
-  signedIn=true;locked=false;csrf=data.csrf;maxBytes=data.maxBytes||0;idleMs=(data.idleSeconds||300)*1000;lastActivity=lastRenew=Date.now();serverExpiry=(data.expiresAt||0)*1000||lastActivity+idleMs;stage.inert=false;root.querySelector('.ccp-header').inert=false;
+  signedIn=true;locked=false;csrf=data.csrf;maxBytes=data.maxBytes||0;leaseMs=(data.leaseSeconds||300)*1000;lastRenew=Date.now();serverExpiry=(data.expiresAt||0)*1000||lastRenew+leaseMs;stage.inert=false;root.querySelector('.ccp-header').inert=false;
 }
 async function unlock(form){
- if(unlocking)return;unlocking=true;const button=form.querySelector('[type="submit"]'),field=form.querySelector('[name="password"]'),error=form.querySelector('.ccp-lock-error');button.disabled=true;error.textContent='';
- try{if(logoutPromise)await logoutPromise;const data=await request('/api/login',{method:'POST',body:{password:field.value}});field.value='';if(!data.signedIn)throw Error('Unable to unlock workspace.');setSignedIn(data);closeModal();if(!await syncData(true)){if(signedIn)lockWorkspace(true);throw Error('Unable to load the workspace. Try again.');}go(loginTarget);const shared=typeof location!=='undefined'?new URLSearchParams(location.search).get('shared'):null;if(shared&&/^[A-Za-z0-9_.-]{1,2048}$/.test(shared)){history.replaceState(null,'','/');window.location.assign('/share/'+shared)}}
+ if(unlocking)return;unlocking=true;const generation=leaveGeneration,button=form.querySelector('[type="submit"]'),field=form.querySelector('[name="password"]'),error=form.querySelector('.ccp-lock-error');button.disabled=true;error.textContent='';
+ try{if(startupLogout)await startupLogout;if(logoutPromise)await logoutPromise;if(generation!==leaveGeneration)return;const data=await request('/api/login',{method:'POST',body:{password:field.value}});field.value='';if(!data.signedIn)throw Error('Unable to unlock workspace.');setSignedIn(data);if(generation!==leaveGeneration||document.hidden){lockWorkspace(true);return}closeModal();if(!await syncData(true)){if(signedIn)lockWorkspace(true);throw Error('Unable to load the workspace. Try again.');}go(loginTarget);const shared=typeof location!=='undefined'?new URLSearchParams(location.search).get('shared'):null;if(shared&&/^[A-Za-z0-9_.-]{1,2048}$/.test(shared)){history.replaceState(null,'','/');window.location.assign('/share/'+shared)}}
  catch(e){if(locked&&overlay.querySelector('.ccp-lock-error'))overlay.querySelector('.ccp-lock-error').textContent=e.message;else toast(e.message)}
  finally{field.value='';button.disabled=false;unlocking=false}
 }
@@ -85,16 +85,32 @@ function lockWorkspace(revoke=true,broadcast=true){
  loginTarget=transfer&&transfer.state!=='complete'?'progress':'library';if(transfer?.state==='complete')transfer=null;
  stage.getAnimations?.({subtree:true})?.forEach(a=>a.cancel());transitioning=false;pending=null;needsRefresh=false;stage.style.minHeight='';stage.replaceChildren();page='welcome';stage.append(renderView());updateNav();icons();closeModal();clearTimeout(toastTimer);toastEl.hidden=true;toastEl.textContent='';
  drafts.clear();headingDrafts.clear();textEditId='new';textMobileView='list';locked=true;
- if(revoke&&oldCsrf)logoutPromise=fetch('/api/logout',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'X-Chati':'1','X-CSRF':oldCsrf},keepalive:true}).catch(()=>{}).finally(()=>{logoutPromise=null});
+ if(revoke&&oldCsrf){const revocation=fetch('/api/logout',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'X-Chati':'1','X-CSRF':oldCsrf},keepalive:true});logoutPromise=Promise.allSettled([revocation,renewPromise]).finally(()=>{logoutPromise=null});}
  if(broadcast)channel?.postMessage('lock');passwordDialog('Workspace locked.');
 }
-async function activity(){
- if(!signedIn)return;const now=Date.now();if(now-lastActivity>=idleMs||now>=serverExpiry){lockWorkspace(true);return}lastActivity=now;
- if((now-lastRenew<20000&&serverExpiry-now>30000)||renewing)return;renewing=true;lastRenew=now;
- try{const data=await api('/api/session/activity',{method:'POST'});if(signedIn)serverExpiry=(data.expiresAt||0)*1000||Date.now()+idleMs}catch(e){if(e.code===401&&signedIn)lockWorkspace(false)}finally{renewing=false}
+async function heartbeat(){
+ if(!signedIn||document.hidden)return;
+ if(Date.now()>=serverExpiry){lockWorkspace(true);return}
+ if(renewPromise)return renewPromise;
+ lastRenew=Date.now();
+ renewPromise=(async()=>{try{const data=await api('/api/session/activity',{method:'POST'});if(signedIn)serverExpiry=(data.expiresAt||0)*1000||Date.now()+leaseMs}catch(e){if(e.code===401&&signedIn)lockWorkspace(false)}})();
+ try{await renewPromise}finally{renewPromise=null}
 }
-function checkIdle(){if(signedIn&&(Date.now()-lastActivity>=idleMs||Date.now()>=serverExpiry))lockWorkspace(true)}
-async function enterWorkspace(button,target='library'){if(button.disabled)return;loginTarget=target;if(!signedIn){passwordDialog();return}checkIdle();if(!signedIn)return;button.disabled=true;try{if(!await syncData(true))throw Error('Unable to load the workspace. Try again.');go(target)}catch(e){toast(e.message)}finally{button.disabled=false}}
+function checkLease(){if(signedIn&&Date.now()>=serverExpiry)lockWorkspace(true)}
+function leaveWorkspace(){
+ leaveGeneration++;
+ if(signedIn){lockWorkspace(true);return}
+ overlay.querySelectorAll('input[type="password"]').forEach(field=>{field.value=''});
+}
+async function revokePreviousSession(){
+ try{
+  const response=await fetch('/api/session',{credentials:'same-origin',cache:'no-store',headers:{'X-Chati':'1'}});
+  if(!response.ok)return;
+  const data=await response.json();
+  if(data.signedIn&&data.csrf)await fetch('/api/logout',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'X-Chati':'1','X-CSRF':data.csrf},keepalive:true})
+ }catch{}
+}
+async function enterWorkspace(button,target='library'){if(button.disabled)return;loginTarget=target;if(!signedIn){passwordDialog();return}checkLease();if(!signedIn)return;button.disabled=true;try{if(!await syncData(true))throw Error('Unable to load the workspace. Try again.');go(target)}catch(e){toast(e.message)}finally{button.disabled=false}}
 async function writeAction(button,fn){if(mutating)return;mutating=true;if(button)button.disabled=true;try{await fn()}catch(e){toast(e.message||'Request failed. Try again.')}finally{mutating=false;if(button?.isConnected)button.disabled=false}}
 async function modify(id,payload,msg){upsert(await api('/api/inbox/'+encodeURIComponent(id),{method:'PATCH',body:payload}));version='';closeModal();refresh();toast(msg);await syncData(true)}
  const active=()=>files.filter(f=>!f.archived);const getFile=id=>files.find(f=>f.id===id);const cur=()=>stage.querySelector('.ccp-view:not(.ccp-out)');
@@ -208,7 +224,7 @@ function updateNav(){win.dataset.page=page;const lockButton=root.querySelector('
 function dialog(title,content){overlay.innerHTML=`<section class="ccp-dialog" role="dialog" aria-modal="true" aria-label="${safe(title)}"><div class="ccp-dialog-head"><h2>${safe(title)}</h2><button data-action="close" aria-label="Close">${icon('x')}</button></div>${content}</section>`;overlay.hidden=false;play(overlay.querySelector('.ccp-dialog'),[{transform:'translateY(25px) scale(.94)',opacity:.8},{transform:'translateY(0) scale(1)',opacity:1}],{duration:400,easing:'cubic-bezier(.18,.91,.21,1)'})}
 function modal(id,mode='preview'){const f=getFile(id);if(!f)return;dialogId=id;const buttons=mode==='rename'?`<input aria-label="New file name" maxlength="180" value="${safe(f.name)}"><div class="ccp-dialog-buttons">${primary('Save name','data-action="save-rename"','check')}${second('Cancel','data-action="close"','x')}</div>`:mode==='delete'?`<p>Permanently delete this file from the workspace?</p><div class="ccp-dialog-buttons">${primary('Delete file','data-action="delete-confirm"','trash-2','coral')}${second('Cancel','data-action="close"','x')}</div>`:mode==='manage'?`<div class="ccp-dialog-buttons">${second('Download','data-action="download"','download')}${second('Share','data-action="share"','link-2')}${second('Rename','data-action="rename"','pencil')}${second(f.archived?'Restore':'Archive',`data-action="${f.archived?'restore':'archive-file'}" data-id="${id}"`,f.archived?'archive-restore':'archive')}${second('Delete','data-action="delete"','trash-2')}</div>`:`<div class="ccp-dialog-preview">${icon(f.cat==='Photos'?'image':f.cat==='Videos'?'play':'file-text')}<small>${fmt(f.size)} · ${safe(f.type)} · ${safe(f.date)}</small></div><div class="ccp-dialog-buttons">${primary('Download','data-action="download"','download')}${second('Manage','data-action="manage" data-id="'+id+'"','ellipsis')}</div>`;dialog(mode==='rename'?'Rename file':mode==='delete'?'Delete file':f.name,buttons);if(mode==='rename')overlay.querySelector('input')?.focus()}
 function closeModal(){overlay.hidden=true;overlay.innerHTML='';dialogId=null}
-root.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||!root.contains(b)||b.disabled)return;checkIdle();const {go:dest,category:cat,action,id,kind,delta}=b.dataset;
+root.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||!root.contains(b)||b.disabled)return;checkLease();const {go:dest,category:cat,action,id,kind,delta}=b.dataset;
 if(action==='lock-workspace'){lockWorkspace(true);return}if(action==='cancel-unlock'){closeModal();stage.inert=false;root.querySelector('.ccp-header').inert=false;return}if(dest){if(dest!=='welcome'&&!signedIn){await enterWorkspace(b,dest);return}if(page==='welcome'&&dest==='library'){await enterWorkspace(b,dest);return}go(dest,b,cat);return}
 if(!signedIn)return;if(action==='note-new'){openTextEditor('new');return}if(action==='note-edit'){if(page!=='text'){textEditId=id;textMobileView='editor';go('text')}else openTextEditor(id);return}
 if(action==='note-back'){textMobileView='list';refresh();return}if(action==='note-filter'){textFilter=id;notePage=0;updateNoteList();return}if(action==='note-prev'||action==='note-next'){notePage+=action==='note-prev'?-1:1;updateNoteList();return}
@@ -232,11 +248,11 @@ root.addEventListener('change',e=>{if(e.target.matches('[data-sort]')){sort=e.ta
 root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!overlay.hidden&&!locked)closeModal();if(page==='text'&&(e.ctrlKey||e.metaKey)&&e.key==='Enter'&&e.target.matches('[data-note-editor],[data-note-heading]')){e.preventDefault();saveText(cur()?.querySelector('[data-action=note-save]'))}});
 overlay.addEventListener('click',e=>{if(e.target===overlay&&!locked)closeModal()});
 root.addEventListener('submit',e=>{const setup=e.target.closest('[data-setup-form]');if(setup){e.preventDefault();void enrollPin(setup);return}const form=e.target.closest('[data-unlock-form]');if(form){e.preventDefault();void unlock(form)}});
-if(typeof document.addEventListener==='function'){for(const event of ['pointerdown','keydown','touchstart','scroll'])document.addEventListener(event,e=>{if(e.isTrusted)void activity()},{passive:true,capture:true});document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkIdle()});}
-if(typeof window!=='undefined')window.addEventListener('pageshow',e=>{if(e.persisted&&signedIn)lockWorkspace(true)});
+if(typeof document.addEventListener==='function'){document.addEventListener('visibilitychange',()=>{if(document.hidden)leaveWorkspace();else checkLease()});document.addEventListener('freeze',leaveWorkspace)}
+if(typeof window!=='undefined'){window.addEventListener('pagehide',leaveWorkspace);window.addEventListener('pageshow',e=>{if(e.persisted){leaveWorkspace();if(!setupToken)passwordDialog('Workspace locked.')}})}
 if(channel)channel.onmessage=()=>{if(signedIn)lockWorkspace(false,false)};
-setInterval(checkIdle,1000);
+setInterval(checkLease,1000);setInterval(()=>{void heartbeat()},60000);
 new ResizeObserver(syncIndicators).observe(win);
 refresh();opening();setInterval(()=>{if(signedIn&&!mutating)syncData()},12000);
-if(typeof location!=='undefined'){const candidate=new URLSearchParams(location.hash.slice(1)).get('setup');if(candidate&&/^[A-Za-z0-9_-]{43}$/.test(candidate)){setupToken=candidate;history.replaceState(null,'','/');setupDialog()}}
+if(typeof location!=='undefined'){startupLogout=revokePreviousSession();const candidate=new URLSearchParams(location.hash.slice(1)).get('setup');if(candidate&&/^[A-Za-z0-9_-]{43}$/.test(candidate)){setupToken=candidate;history.replaceState(null,'','/');setupDialog()}else passwordDialog()}
 })();

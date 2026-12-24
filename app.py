@@ -21,7 +21,7 @@ log=logging.getLogger("chati")
 COOKIE="ccc_locked_session"
 LEGACY_COOKIE="ccc_session"
 DAY=86400
-IDLE_SECONDS=300
+SESSION_LEASE_SECONDS=300
 MAX_SESSION_SECONDS=12*3600
 LOGIN_WINDOW=900
 SESSION_PREFIX="security/v1/sessions/"
@@ -70,7 +70,7 @@ def session_key(sid):
 
 def status_payload(data=None):
     return {"signedIn":bool(data),"csrf":data["csrf"] if data else "",
-            "accessMode":"pin","maxBytes":size_limit(),"idleSeconds":IDLE_SECONDS,
+            "accessMode":"pin","maxBytes":size_limit(),"leaseSeconds":SESSION_LEASE_SECONDS,
             "expiresAt":data["exp"] if data else None}
 
 def cookie_response(request,data,expiry):
@@ -86,7 +86,7 @@ def issue_session(request):
     now=int(time.time())
     data={"sid":secrets.token_hex(32),"csrf":secrets.token_urlsafe(24),"ver":credential_version(secret),"absolute":now+MAX_SESSION_SECONDS}
     store().put_json(session_key(data["sid"]),{"ver":data["ver"],"absolute":data["absolute"]})
-    return cookie_response(request,data,min(now+IDLE_SECONDS,data["absolute"]))
+    return cookie_response(request,data,min(now+SESSION_LEASE_SECONDS,data["absolute"]))
 
 def session(request,required=True):
     secret=config()
@@ -121,16 +121,33 @@ def rate_slot(key,limit):
         if count>=limit:
             raise HTTPException(429,"Too many PIN attempts. Try again in 15 minutes.",headers={"Retry-After":str(LOGIN_WINDOW)})
         if backend.put_json_conditional(key,{"window":window,"count":count+1},etag):
-            return
+            return window
     raise HTTPException(503,"Workspace busy. Try again shortly.")
 
+def refund_login_slot(key,window):
+    backend=store()
+    try:
+        for _ in range(12):
+            prev,etag=backend.get_json_version(key)
+            if not prev or prev.get("window")!=window or prev.get("count",0)<=0:
+                return
+            if backend.put_json_conditional(key,{"window":window,"count":prev["count"]-1},etag):
+                return
+    except Exception:
+        log.warning("Unable to release PIN attempt reservation")
+
 def throttle_login(request):
-    # Vercel supplies the forwarded IP; never use an untrusted client override locally.
     ip=(request.headers.get("x-vercel-forwarded-for") if os.getenv("VERCEL") else None) or (request.client.host if request.client else "unknown")
     ip=ip.split(",")[0].strip()[:100]
-    key=hmac.new(config().encode(),ip.encode(),hashlib.sha256).hexdigest()
-    rate_slot(RATE_PREFIX+key+".json",5)
-    rate_slot(RATE_PREFIX+"global.json",10)
+    key=RATE_PREFIX+hmac.new(config().encode(),ip.encode(),hashlib.sha256).hexdigest()+".json"
+    used=[(key,rate_slot(key,5))]
+    global_key=RATE_PREFIX+"global.json"
+    try:
+        used.append((global_key,rate_slot(global_key,10)))
+    except HTTPException:
+        refund_login_slot(*used[0])
+        raise
+    return used
 
 def error(msg,code=400):
     raise HTTPException(code,msg)
@@ -231,15 +248,17 @@ def login(body:dict,request:Request):
     password=body.get("password")
     if not isinstance(password,str) or not re.fullmatch(r"[0-9]{6}",password):
         raise HTTPException(400,"Enter exactly six digits.")
-    throttle_login(request)
+    reserved=throttle_login(request)
     if not verify_password(password,hashed):
         raise HTTPException(401,"Incorrect PIN.")
+    for key,window in reserved:
+        refund_login_slot(key,window)
     return issue_session(request)
 
 @app.post("/api/session/activity")
 def activity(request:Request):
     data=auth(request)
-    return cookie_response(request,data,min(int(time.time())+IDLE_SECONDS,data["absolute"]))
+    return cookie_response(request,data,min(int(time.time())+SESSION_LEASE_SECONDS,data["absolute"]))
 
 @app.post("/api/logout")
 def logout(request:Request):
@@ -249,10 +268,7 @@ def logout(request:Request):
         if not hmac.compare_digest(request.headers.get("x-csrf",""),data["csrf"]):
             raise HTTPException(403,"Invalid request.")
         store().delete(session_key(data["sid"]))
-    res=JSONResponse(status_payload())
-    for cookie in (COOKIE,LEGACY_COOKIE):
-        res.delete_cookie(cookie,path="/",secure=origin(request).startswith("https://"),httponly=True,samesite="strict")
-    return res
+    return JSONResponse(status_payload())
 
 @app.get("/api/inbox")
 def inbox(request:Request,version:str=""):
