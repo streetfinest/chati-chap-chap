@@ -23,9 +23,9 @@ LEGACY_COOKIE="ccc_session"
 DAY=86400
 IDLE_SECONDS=300
 MAX_SESSION_SECONDS=12*3600
-LOGIN_WINDOW=300
+LOGIN_WINDOW=900
 SESSION_PREFIX="security/v1/sessions/"
-RATE_PREFIX="security/v1/rate/"
+RATE_PREFIX="security/v1/pin-rate/"
 
 @lru_cache(maxsize=1)
 def store():
@@ -39,19 +39,14 @@ def config():
 
 @lru_cache(maxsize=1)
 def configured_password_hash(password, secret):
-    salt=hmac.new(secret.encode(),b"chati-password-v1",hashlib.sha256).digest()[:16]
+    salt=hmac.new(secret.encode(),b"chati-pin-v1",hashlib.sha256).digest()[:16]
     return password_hash(password,salt)
 
 def password_config():
-    password=os.getenv("SPACE_PASSWORD")
-    if password is not None:
-        if not 12<=len(password)<=256:
-            raise HTTPException(503,"Workspace password configuration is invalid.")
-        return configured_password_hash(password,config())
-    value=os.getenv("SPACE_PASSWORD_HASH","").strip()
-    if not re.fullmatch(r"scrypt:[A-Za-z0-9_-]{22}:[A-Za-z0-9_-]{43}",value):
-        raise HTTPException(503,"Workspace password has not been configured. Contact the owner.")
-    return value
+    pin=os.getenv("SPACE_PASSWORD","").strip()
+    if not re.fullmatch(r"[0-9]{6}",pin):
+        raise HTTPException(503,"Workspace PIN must be configured as exactly six digits.")
+    return configured_password_hash(pin,config())
 
 def credential_version(secret):
     return hmac.new(secret.encode(),password_config().encode(),hashlib.sha256).hexdigest()
@@ -68,7 +63,7 @@ def session_key(sid):
 
 def status_payload(data=None):
     return {"signedIn":bool(data),"csrf":data["csrf"] if data else "",
-            "accessMode":"password","maxBytes":size_limit(),"idleSeconds":IDLE_SECONDS,
+            "accessMode":"pin","maxBytes":size_limit(),"idleSeconds":IDLE_SECONDS,
             "expiresAt":data["exp"] if data else None}
 
 def cookie_response(request,data,expiry):
@@ -99,7 +94,7 @@ def session(request,required=True):
             if not record or record.get("ver")!=current or record.get("absolute")!=data["absolute"]:
                 data=None
     if not data and required:
-        raise HTTPException(401,"Workspace locked. Enter your password.")
+        raise HTTPException(401,"Workspace locked. Enter your PIN.")
     return data
 
 def auth(request):
@@ -117,7 +112,7 @@ def rate_slot(key,limit):
         prev,etag=backend.get_json_version(key)
         count=prev.get("count",0) if prev and prev.get("window")==window else 0
         if count>=limit:
-            raise HTTPException(429,"Too many password attempts. Wait five minutes and try again.",headers={"Retry-After":str(LOGIN_WINDOW)})
+            raise HTTPException(429,"Too many PIN attempts. Try again in 15 minutes.",headers={"Retry-After":str(LOGIN_WINDOW)})
         if backend.put_json_conditional(key,{"window":window,"count":count+1},etag):
             return
     raise HTTPException(503,"Workspace busy. Try again shortly.")
@@ -127,8 +122,8 @@ def throttle_login(request):
     ip=(request.headers.get("x-vercel-forwarded-for") if os.getenv("VERCEL") else None) or (request.client.host if request.client else "unknown")
     ip=ip.split(",")[0].strip()[:100]
     key=hmac.new(config().encode(),ip.encode(),hashlib.sha256).hexdigest()
-    rate_slot(RATE_PREFIX+"global.json",60)
-    rate_slot(RATE_PREFIX+key+".json",8)
+    rate_slot(RATE_PREFIX+key+".json",5)
+    rate_slot(RATE_PREFIX+"global.json",10)
 
 def error(msg,code=400):
     raise HTTPException(code,msg)
@@ -212,11 +207,11 @@ def login(body:dict,request:Request):
     same_origin(request)
     hashed=password_config()
     password=body.get("password")
-    if not isinstance(password,str) or not 1<=len(password)<=256:
-        raise HTTPException(400,"Enter the workspace password.")
+    if not isinstance(password,str) or not re.fullmatch(r"[0-9]{6}",password):
+        raise HTTPException(400,"Enter exactly six digits.")
     throttle_login(request)
     if not verify_password(password,hashed):
-        raise HTTPException(401,"Incorrect password.")
+        raise HTTPException(401,"Incorrect PIN.")
     return issue_session(request)
 
 @app.post("/api/session/activity")

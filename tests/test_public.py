@@ -23,7 +23,7 @@ class PublicTests(unittest.TestCase):
     def open_workspace(self,client):
         response=client.post("/api/login",json={"password":PASSWORD},headers=ORIGIN)
         self.assertEqual(response.status_code,200)
-        self.assertEqual(response.json()["accessMode"],"password")
+        self.assertEqual(response.json()["accessMode"],"pin")
         self.assertTrue(response.json()["signedIn"])
         self.assertIn("HttpOnly",response.headers.get("set-cookie",""))
         return {**ORIGIN,"X-CSRF":response.json()["csrf"]}

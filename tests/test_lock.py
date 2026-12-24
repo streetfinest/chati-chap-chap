@@ -55,17 +55,32 @@ class LockTests(unittest.TestCase):
         self.assertEqual(self.pc.get("/api/inbox").status_code,200)
     def test_wrong_password_throttled(self):
         with patch.object(module.time,"time",return_value=1800000010):
-            for i in range(8):
-                self.assertEqual(self.pc.post("/api/login",json={"password":"wrong"},headers=HEADERS).status_code,401)
+            for i in range(5):
+                self.assertEqual(self.pc.post("/api/login",json={"password":"999917"},headers=HEADERS).status_code,401)
             self.assertEqual(self.pc.post("/api/login",json={"password":PASSWORD},headers=HEADERS).status_code,429)
-        with patch.object(module.time,"time",return_value=1800000310):self.login()
+        with patch.object(module.time,"time",return_value=1800000910):self.login()
     def test_new_secret_overrides_old_and_invalidates_sessions(self):
         self.login()
-        with patch.dict(os.environ,{"SPACE_PASSWORD":"a-new-test-password-2026"}):
+        with patch.dict(os.environ,{"SPACE_PASSWORD":"381752"}):
             self.assertEqual(self.pc.get("/api/inbox").status_code,401)
             self.assertEqual(self.pc.post("/api/login",json={"password":PASSWORD},headers=HEADERS).status_code,401)
-            self.login(password="a-new-test-password-2026")
+            self.login(password="381752")
             self.assertEqual(self.pc.get("/api/inbox").status_code,200)
     def test_configuration_failure_closed(self):
-        with patch.dict(os.environ,{"SPACE_PASSWORD_HASH":""}):
+        with patch.dict(os.environ,{"SPACE_PASSWORD":""}):
             self.assertEqual(self.pc.get("/api/inbox").status_code,503)
+
+    def test_pin_format_and_leading_zero(self):
+        for malformed in ("12345","1234567","abcdef","１２３４５６",123456):
+            self.assertEqual(self.pc.post("/api/login",json={"password":malformed},headers=HEADERS).status_code,400)
+        with patch.dict(os.environ,{"SPACE_PASSWORD":"001273"}):
+            self.login(password="001273")
+            self.assertEqual(self.pc.get("/api/inbox").status_code,200)
+
+    def test_global_limit_survives_multiple_networks(self):
+        with patch.dict(os.environ,{"VERCEL":"1"}),patch.object(module.time,"time",return_value=1800000010):
+            for i in range(10):
+                r=self.pc.post("/api/login",json={"password":"999917"},headers={**HEADERS,"x-vercel-forwarded-for":f"192.0.2.{i+1}"})
+                self.assertEqual(r.status_code,401)
+            r=self.pc.post("/api/login",json={"password":PASSWORD},headers={**HEADERS,"x-vercel-forwarded-for":"192.0.2.99"})
+            self.assertEqual(r.status_code,429)

@@ -7,8 +7,8 @@ import app as module
 from security import password_hash, make_token, read_token,verify_password
 from storage import MIB,validate_parts,part_size,safe_name,disposition
 
-PASSWORD="personal-test-password-24"
-ENV={"APP_SECRET":"test-only-key-with-more-than-thirty-two-characters","SPACE_PASSWORD_HASH":password_hash(PASSWORD),"APP_ORIGIN":"http://testserver"}
+PASSWORD="427581"
+ENV={"APP_SECRET":"test-only-key-with-more-than-thirty-two-characters","SPACE_PASSWORD_HASH":password_hash(PASSWORD),"SPACE_PASSWORD":PASSWORD,"APP_ORIGIN":"http://testserver"}
 class FakeStore:
     def __init__(self):
         self.rows={};self.files={};self.uploads={};self.count=0;self.versions={};self.serial=0
@@ -56,7 +56,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.c.get("/api/inbox").status_code,401)
         self.assertEqual(self.c.post("/api/login",json={"password":PASSWORD}).status_code,403)
         self.assertFalse(self.c.get("/api/session").json()["signedIn"])
-        session=self.login();self.assertEqual(session.json()["accessMode"],"password")
+        session=self.login();self.assertEqual(session.json()["accessMode"],"pin")
         self.assertEqual(self.c.get("/api/session").json()["signedIn"],True)
         self.assertEqual(self.c.post("/api/note",json={"text":"hi"}).status_code,403)
         self.c.cookies.clear()
